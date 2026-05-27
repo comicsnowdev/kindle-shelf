@@ -1,0 +1,15 @@
+{
+  "name": "kindle-shelf",
+  "version": "1.0.0",
+  "description": "Lightweight, zero-JS Ubooquity-like server tailored exclusively for Kindle",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "sqlite3": "^5.1.7",
+    "sharp": "^0.33.3",
+    "yauzl": "^2.10.0"
+  }
+}

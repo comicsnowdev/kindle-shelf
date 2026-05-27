@@ -1,0 +1,381 @@
+/* ==========================================================================
+   KINDLE SHELF - E-INK HARDENED STYLESHEET
+   Aggressively optimized for Kindle Experimental Web Browser (NetFront/E-Ink)
+   ========================================================================== */
+
+/* Universal Reset & High Contrast Base */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background-color: #ffffff;
+  color: #000000;
+  font-family: "Georgia", "Times New Roman", serif;
+  font-size: 16px;
+  line-height: 1.4;
+  margin: 0;
+  padding: 8px;
+  -webkit-text-size-adjust: 100%;
+}
+
+a {
+  color: #000000;
+  text-decoration: underline;
+}
+
+h1, h2, h3, h4 {
+  font-family: "Georgia", serif;
+  font-weight: bold;
+  margin: 15px 0 8px 0;
+  color: #000000;
+}
+
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.25rem; border-bottom: 2px solid #000000; padding-bottom: 4px; }
+h3 { font-size: 1.1rem; margin-top: 0; }
+
+p {
+  margin: 0 0 10px 0;
+}
+
+/* Header & Top Bar Navigation */
+.header {
+  border-bottom: 4px solid #000000;
+  padding: 8px 0 12px 0;
+  margin-bottom: 15px;
+  overflow: hidden; /* Clearfix for floats */
+}
+
+.logo {
+  float: left;
+  font-size: 1.4rem;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.logo a {
+  text-decoration: none;
+  font-family: sans-serif;
+  font-weight: 900;
+}
+
+.nav-links {
+  float: right;
+  margin-top: 4px;
+}
+
+.nav-btn {
+  display: inline-block;
+  border: 2px solid #000000;
+  background-color: #ffffff;
+  color: #000000;
+  padding: 6px 12px;
+  font-family: sans-serif;
+  font-size: 13px;
+  font-weight: bold;
+  text-decoration: none;
+}
+
+.nav-btn:active {
+  background-color: #000000;
+  color: #ffffff;
+}
+
+/* Content Container */
+.container {
+  clear: both;
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  padding-bottom: 40px;
+}
+
+/* Breadcrumbs with huge touch margins */
+.breadcrumbs {
+  font-size: 15px;
+  margin: 10px 0 20px 0;
+  padding: 10px;
+  border: 1px dashed #000000;
+  background-color: #fcfcfc;
+}
+
+.breadcrumbs a {
+  font-weight: bold;
+  text-decoration: none;
+  padding: 4px 6px;
+}
+
+.bc-sep {
+  color: #888888;
+  font-weight: bold;
+}
+
+/* HTML Form Search Box - Hardened Inputs */
+.search-box {
+  margin: 15px 0 25px 0;
+  width: 100%;
+}
+
+.search-input {
+  width: 70%;
+  height: 44px; /* Massive Kindle touch target height */
+  border: 2px solid #000000;
+  padding: 8px 10px;
+  font-size: 16px;
+  font-family: sans-serif;
+  background-color: #ffffff;
+  color: #000000;
+  float: left;
+}
+
+.search-btn {
+  width: 28%;
+  height: 44px;
+  border: 2px solid #000000;
+  border-left: none;
+  background-color: #000000;
+  color: #ffffff;
+  font-size: 15px;
+  font-family: sans-serif;
+  font-weight: bold;
+  cursor: pointer;
+  float: left;
+}
+
+.search-btn:active {
+  background-color: #ffffff;
+  color: #000000;
+  border-left: 2px solid #000000;
+}
+
+/* Clearfix for float inputs */
+.search-box::after {
+  content: "";
+  clear: both;
+  display: table;
+}
+
+/* Subfolders - Blocky list rows with wide spacing */
+.folder-list {
+  margin-bottom: 25px;
+}
+
+.folder-row {
+  display: block;
+  border: 2px solid #000000;
+  padding: 14px 16px;
+  margin-bottom: 8px;
+  text-decoration: none;
+  font-weight: bold;
+  font-family: sans-serif;
+  font-size: 15px;
+  background-color: #ffffff;
+}
+
+.folder-row:active {
+  background-color: #000000;
+  color: #ffffff;
+}
+
+.folder-icon {
+  margin-right: 10px;
+  font-size: 18px;
+}
+
+/* Books List - Bulletproof Float layout */
+.books-grid {
+  margin-top: 15px;
+}
+
+.book-card {
+  border: 3px solid #000000;
+  padding: 12px;
+  margin-bottom: 16px;
+  background-color: #ffffff;
+  overflow: hidden; /* Clearfix */
+}
+
+.book-cover-container {
+  float: left;
+  width: 75px;
+  height: 100px;
+  margin-right: 15px;
+  border: 1px solid #000000;
+  background-color: #f0f0f0;
+  overflow: hidden;
+  position: relative;
+}
+
+.book-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.book-info {
+  overflow: hidden; /* Triggers new block formatting context, wraps next to floated cover */
+}
+
+.book-title {
+  font-size: 17px;
+  font-weight: bold;
+  line-height: 1.25;
+  margin: 0 0 4px 0;
+  color: #000000;
+}
+
+.book-author {
+  font-size: 14px;
+  margin: 0 0 4px 0;
+  font-style: italic;
+  color: #333333;
+}
+
+.book-meta {
+  font-family: sans-serif;
+  font-size: 12px;
+  font-weight: bold;
+  color: #555555;
+  margin: 0 0 6px 0;
+}
+
+.book-folder {
+  font-family: sans-serif;
+  font-size: 11px;
+  color: #777777;
+  margin: 0 0 6px 0;
+}
+
+/* Massive tap target download buttons */
+.download-btn {
+  display: block;
+  width: 120px;
+  background-color: #000000;
+  color: #ffffff;
+  text-align: center;
+  font-family: sans-serif;
+  font-size: 13px;
+  font-weight: bold;
+  text-decoration: none;
+  padding: 10px;
+  border: 2px solid #000000;
+}
+
+.download-btn:active {
+  background-color: #ffffff;
+  color: #000000;
+}
+
+.incompatible-badge {
+  display: block;
+  width: 100%;
+  max-width: 220px;
+  border: 1px dashed #000000;
+  color: #000000;
+  font-family: sans-serif;
+  font-size: 11px;
+  font-weight: bold;
+  text-align: center;
+  padding: 8px 10px;
+  margin-top: 10px;
+}
+
+/* Responsive grid for larger screens (if user tests in chrome) */
+@media screen and (min-width: 600px) {
+  .books-grid {
+    overflow: hidden;
+  }
+  .book-card {
+    width: 48%;
+    float: left;
+    margin-right: 4%;
+    min-height: 170px;
+  }
+  .book-card:nth-child(2n) {
+    margin-right: 0;
+  }
+  .books-grid::after {
+    content: "";
+    clear: both;
+    display: table;
+  }
+}
+
+/* Strict Pagination Styling */
+.pagination {
+  clear: both;
+  border-top: 3px double #000000;
+  padding-top: 20px;
+  margin-top: 30px;
+  text-align: center;
+}
+
+.page-btn {
+  display: inline-block;
+  border: 2px solid #000000;
+  padding: 10px 18px;
+  margin: 5px;
+  font-family: sans-serif;
+  font-size: 14px;
+  font-weight: bold;
+  text-decoration: none;
+  background-color: #ffffff;
+}
+
+.page-btn:active {
+  background-color: #000000;
+  color: #ffffff;
+}
+
+.page-btn.disabled {
+  border: 2px solid #cccccc;
+  color: #cccccc;
+  cursor: not-allowed;
+}
+
+.page-indicator {
+  display: inline-block;
+  margin: 0 15px;
+  font-family: sans-serif;
+  font-size: 14px;
+  font-weight: bold;
+  vertical-align: middle;
+}
+
+/* Informational Info/Warning Banners */
+.banner {
+  border: 2px solid #000000;
+  padding: 12px;
+  margin: 15px 0;
+  font-size: 14px;
+  background-color: #fbfbfb;
+}
+
+.info-banner {
+  border-left: 8px solid #000000;
+}
+
+.empty-state {
+  border: 1px dashed #888888;
+  padding: 30px;
+  text-align: center;
+  margin: 20px 0;
+}
+
+/* Footer layout */
+.footer {
+  clear: both;
+  border-top: 1px solid #000000;
+  margin-top: 50px;
+  padding: 15px 0;
+  text-align: center;
+  font-family: sans-serif;
+  font-size: 11px;
+  color: #666666;
+}
+
+.footer a {
+  color: #666666;
+}
