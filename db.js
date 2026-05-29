@@ -74,8 +74,7 @@ function initDb() {
                 const userCount = await dbGet('SELECT COUNT(*) as count FROM users');
                 if (userCount.count === 0) {
                   console.log('Seeding default User 1 on port 8080...');
-                  const userRes = await dbRun('INSERT INTO users (username, port) VALUES (?, ?)', ['User 1', 8080]);
-                  await dbRun('INSERT INTO user_permissions (userId, allowedFolder) VALUES (?, ?)', [userRes.lastID, '']);
+                  await dbRun('INSERT INTO users (username, port) VALUES (?, ?)', ['User 1', 8080]);
                 }
                 resolve();
               } catch (seedErr) {

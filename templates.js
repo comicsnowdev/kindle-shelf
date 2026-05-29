@@ -9,20 +9,36 @@ function formatBytes(bytes) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
 }
 
+// Helper to escape HTML to prevent XSS
+function escapeHtml(str) {
+  if (typeof str !== 'string') {
+    if (str === null || str === undefined) return '';
+    str = String(str);
+  }
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
 // Shell layout for E-Ink Kindle pages, relocatable via cleanBaseUrl
 function renderLayout(title, content, libraryName = 'Kindle Shelf', cleanBaseUrl = '') {
+  const safeTitle = escapeHtml(title);
+  const safeLibraryName = escapeHtml(libraryName);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title} - ${libraryName}</title>
+  <title>${safeTitle} - ${safeLibraryName}</title>
   <link rel="stylesheet" href="${cleanBaseUrl}/styles/kindle.css">
 </head>
 <body>
   <div class="header">
     <div class="logo">
-      <a href="${cleanBaseUrl}/">${libraryName}</a>
+      <a href="${cleanBaseUrl}/">${safeLibraryName}</a>
     </div>
   </div>
 
@@ -77,7 +93,7 @@ function renderFolderView(options) {
     let cumulative = '';
     for (let i = 0; i < parts.length; i++) {
       cumulative = cumulative ? `${cumulative}/${parts[i]}` : parts[i];
-      contentHtml += ` <span class="bc-sep">&gt;</span> <a href="${cleanBaseUrl}/browse/${encodeURIComponent(cumulative)}">${parts[i]}</a>`;
+      contentHtml += ` <span class="bc-sep">&gt;</span> <a href="${cleanBaseUrl}/browse/${encodeURIComponent(cumulative)}">${escapeHtml(parts[i])}</a>`;
     }
   }
   contentHtml += `</div>`;
@@ -90,7 +106,7 @@ function renderFolderView(options) {
       contentHtml += `
         <a href="${cleanBaseUrl}/browse/${encodeURIComponent(folderPath)}" class="folder-row">
           <span class="folder-icon">📁</span>
-          <span class="folder-name">${folder}</span>
+          <span class="folder-name">${escapeHtml(folder)}</span>
         </a>
       `;
     }
@@ -116,12 +132,12 @@ function renderFolderView(options) {
       contentHtml += `
         <div class="book-card">
           <div class="book-cover-container">
-            <img src="${cleanBaseUrl}${book.coverPath}" alt="Cover of ${book.title}" class="book-cover" loading="lazy">
+            <img src="${cleanBaseUrl}${book.coverPath}" alt="Cover of ${escapeHtml(book.title)}" class="book-cover" loading="lazy">
           </div>
           <div class="book-info">
-            <h3 class="book-title">${book.title}</h3>
-            <p class="book-author">${book.author}</p>
-            <p class="book-meta">${formatBadge} • ${formatBytes(book.fileSize)}</p>
+            <h3 class="book-title">${escapeHtml(book.title)}</h3>
+            <p class="book-author">${escapeHtml(book.author)}</p>
+            <p class="book-meta">${escapeHtml(formatBadge)} • ${escapeHtml(formatBytes(book.fileSize))}</p>
             ${actionButton}
           </div>
         </div>
@@ -177,7 +193,7 @@ function renderSearchView(options) {
     </div>
   `;
 
-  contentHtml += `<h2>🔍 Search Results for: <em>${query}</em></h2>`;
+  contentHtml += `<h2>🔍 Search Results for: <em>${escapeHtml(query)}</em></h2>`;
 
   if (books.length === 0) {
     contentHtml += `
@@ -200,13 +216,13 @@ function renderSearchView(options) {
       contentHtml += `
         <div class="book-card">
           <div class="book-cover-container">
-            <img src="${cleanBaseUrl}${book.coverPath}" alt="Cover of ${book.title}" class="book-cover" loading="lazy">
+            <img src="${cleanBaseUrl}${book.coverPath}" alt="Cover of ${escapeHtml(book.title)}" class="book-cover" loading="lazy">
           </div>
           <div class="book-info">
-            <h3 class="book-title">${book.title}</h3>
-            <p class="book-author">${book.author}</p>
-            <p class="book-meta">${formatBadge} • ${formatBytes(book.fileSize)}</p>
-            <p class="book-folder">📁 Location: ${book.parentDir ? book.parentDir : 'Library Root'}</p>
+            <h3 class="book-title">${escapeHtml(book.title)}</h3>
+            <p class="book-author">${escapeHtml(book.author)}</p>
+            <p class="book-meta">${escapeHtml(formatBadge)} • ${escapeHtml(formatBytes(book.fileSize))}</p>
+            <p class="book-folder">📁 Location: ${book.parentDir ? escapeHtml(book.parentDir) : 'Library Root'}</p>
             ${actionButton}
           </div>
         </div>
@@ -246,22 +262,24 @@ function renderAdminView(options) {
     isScanning,
     error,
     success,
-    baseUrl = ''
+    baseUrl = '',
+    scanIntervalValue = 0,
+    scanIntervalUnit = 'hours'
   } = options;
 
   const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
   let alertBanner = '';
   if (error) {
-    alertBanner = `<div class="banner error-banner">${error}</div>`;
+    alertBanner = `<div class="banner error-banner">${escapeHtml(error)}</div>`;
   } else if (success) {
-    alertBanner = `<div class="banner success-banner">${success}</div>`;
+    alertBanner = `<div class="banner success-banner">${escapeHtml(success)}</div>`;
   }
 
-  const userOptions = users.map(u => `<option value="${u.id}">${u.username} (Port ${u.port})</option>`).join('');
+  const userOptions = users.map(u => `<option value="${u.id}">${escapeHtml(u.username)} (Port ${escapeHtml(u.port)})</option>`).join('');
   
   // Folder options for dropdown, including root "/"
   const folderOptions = [`<option value="/">Entire Library Root (/)</option>`]
-    .concat(availableFolders.map(f => `<option value="${f}">${f}</option>`))
+    .concat(availableFolders.map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`))
     .join('');
 
   // Rows of Users table
@@ -274,8 +292,8 @@ function renderAdminView(options) {
          </form>`;
     return `
       <tr>
-        <td><strong>${u.username}</strong></td>
-        <td><code class="port-code">:${u.port}</code></td>
+        <td><strong>${escapeHtml(u.username)}</strong></td>
+        <td><code class="port-code">:${escapeHtml(u.port)}</code></td>
         <td class="action-cell">${deleteBtn}</td>
       </tr>
     `;
@@ -283,17 +301,14 @@ function renderAdminView(options) {
 
   // Rows of Permissions table
   const permissionRows = permissions.map(p => {
-    const isDefaultRoot = p.username === 'User 1' && p.allowedFolder === '';
     const folderLabel = p.allowedFolder === '' ? 'Entire Library Root (/)' : `📁 ${p.allowedFolder}`;
-    const deleteBtn = isDefaultRoot
-      ? `<span class="badge-default">Mandatory Root</span>`
-      : `<form action="${cleanBaseUrl}/permission/delete/${p.id}" method="POST" style="display:inline;">
+    const deleteBtn = `<form action="${cleanBaseUrl}/permission/delete/${p.id}" method="POST" style="display:inline;">
            <button type="submit" class="btn btn-danger btn-sm">Revoke</button>
          </form>`;
     return `
       <tr>
-        <td><strong>${p.username}</strong></td>
-        <td><span class="folder-badge">${folderLabel}</span></td>
+        <td><strong>${escapeHtml(p.username)}</strong></td>
+        <td><span class="folder-badge">${escapeHtml(folderLabel)}</span></td>
         <td class="action-cell">${deleteBtn}</td>
       </tr>
     `;
@@ -304,7 +319,7 @@ function renderAdminView(options) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Admin Panel - ${libraryName}</title>
+  <title>Admin Panel - ${escapeHtml(libraryName)}</title>
   <style>
     /* "Comics Now!" Inspired Deep Slate-Purple Dark Theme */
     body {
@@ -602,6 +617,30 @@ function renderAdminView(options) {
             ${isScanning ? 'Scanning Library...' : '🔄 Run Background Scan Now'}
           </button>
         </form>
+      </div>
+
+      <div style="margin-top: 20px; border-top: 1px solid rgba(139, 92, 246, 0.15); padding-top: 20px;">
+        <h4 style="margin: 0 0 10px 0; color: #c084fc; font-size: 15px;">⏰ Auto-Scan Schedule</h4>
+        <form action="${cleanBaseUrl}/scan/schedule" method="POST" style="display: flex; flex-wrap: wrap; gap: 15px; align-items: flex-end;">
+          <div style="flex: 1; min-width: 150px;">
+            <label for="scanIntervalValue" style="margin-bottom: 6px;">Interval Value (0 to disable)</label>
+            <input type="number" id="scanIntervalValue" name="scanIntervalValue" value="${escapeHtml(scanIntervalValue)}" min="0" required style="width: 100%;">
+          </div>
+          <div style="flex: 1; min-width: 150px;">
+            <label for="scanIntervalUnit" style="margin-bottom: 6px;">Interval Unit</label>
+            <select id="scanIntervalUnit" name="scanIntervalUnit" required style="width: 100%;">
+              <option value="hours" ${scanIntervalUnit === 'hours' ? 'selected' : ''}>Hours</option>
+              <option value="days" ${scanIntervalUnit === 'days' ? 'selected' : ''}>Days</option>
+              <option value="weeks" ${scanIntervalUnit === 'weeks' ? 'selected' : ''}>Weeks</option>
+            </select>
+          </div>
+          <div>
+            <button type="submit" class="btn btn-secondary" style="height: 38px; display: flex; align-items: center; justify-content: center;">Save Schedule</button>
+          </div>
+        </form>
+        <p style="color:#94a3b8; font-size:11px; margin:8px 0 0 0;">
+          ${scanIntervalValue > 0 ? `Currently scheduled to scan library automatically every <strong>${escapeHtml(scanIntervalValue)} ${escapeHtml(scanIntervalUnit)}</strong>.` : 'Automatic background library scanning is currently disabled.'}
+        </p>
       </div>
     </div>
 

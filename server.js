@@ -13,6 +13,53 @@ const LIBRARY_NAME = "Kindle Bookshelf";
 const activeListeners = {}; // mapping: port (number) -> http.Server instance
 const configPath = path.join(__dirname, 'config.json');
 
+// Scheduler state
+let scanIntervalId = null;
+
+function setupScanScheduler() {
+  if (scanIntervalId) {
+    clearInterval(scanIntervalId);
+    scanIntervalId = null;
+  }
+
+  try {
+    if (!fs.existsSync(configPath)) {
+      console.log('[SCHEDULER] Config file config.json does not exist, skipping scheduler setup.');
+      return;
+    }
+    const currentConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const value = parseInt(currentConfig.scanIntervalValue, 10);
+    const unit = currentConfig.scanIntervalUnit || 'hours';
+
+    if (isNaN(value) || value <= 0) {
+      console.log('[SCHEDULER] Scheduled scanning is disabled (interval <= 0 or not configured).');
+      return;
+    }
+
+    let intervalMs = 0;
+    if (unit === 'hours') {
+      intervalMs = value * 60 * 60 * 1000;
+    } else if (unit === 'days') {
+      intervalMs = value * 24 * 60 * 60 * 1000;
+    } else if (unit === 'weeks') {
+      intervalMs = value * 7 * 24 * 60 * 60 * 1000;
+    } else {
+      console.warn(`[SCHEDULER] Invalid interval unit "${unit}", defaulting to hours.`);
+      intervalMs = value * 60 * 60 * 1000;
+    }
+
+    console.log(`[SCHEDULER] Scheduling background library scans every ${value} ${unit} (in ${intervalMs} ms)`);
+
+    scanIntervalId = setInterval(() => {
+      console.log('[SCHEDULER] Triggering scheduled background library scan...');
+      scanLibrary().catch(err => console.error('[SCHEDULER] Scheduled scan error:', err));
+    }, intervalMs);
+
+  } catch (err) {
+    console.error('[SCHEDULER] Failed to setup scan scheduler:', err);
+  }
+}
+
 // Read config for port and baseUrl
 const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 const PORT = config.port || 8080;
@@ -53,6 +100,19 @@ adminRouter.get('/', async (req, res) => {
     const distinctDirs = await dbAll('SELECT DISTINCT parentDir FROM books WHERE parentDir != "" AND parentDir IS NOT NULL ORDER BY parentDir COLLATE NOCASE');
     const availableFolders = distinctDirs.map(row => row.parentDir);
     
+    // Dynamically read schedule configuration from config.json
+    let scanIntervalValue = 0;
+    let scanIntervalUnit = 'hours';
+    try {
+      if (fs.existsSync(configPath)) {
+        const currentConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+        scanIntervalValue = currentConfig.scanIntervalValue !== undefined ? parseInt(currentConfig.scanIntervalValue, 10) : 0;
+        scanIntervalUnit = currentConfig.scanIntervalUnit || 'hours';
+      }
+    } catch (readErr) {
+      console.error('Failed to read schedule parameters from config.json:', readErr);
+    }
+    
     const html = renderAdminView({
       libraryName: LIBRARY_NAME,
       users,
@@ -61,7 +121,9 @@ adminRouter.get('/', async (req, res) => {
       isScanning: getIsScanning(),
       error,
       success,
-      baseUrl: prefix
+      baseUrl: prefix,
+      scanIntervalValue,
+      scanIntervalUnit
     });
     
     res.setHeader('Content-Type', 'text/html');
@@ -76,6 +138,41 @@ adminRouter.get('/', async (req, res) => {
 adminRouter.post('/scan', (req, res) => {
   scanLibrary().catch(err => console.error('Background manual rescan error:', err));
   res.redirect(`${prefix}/?success=Manual library rescan triggered in background!`);
+});
+
+// Update Scan Schedule
+adminRouter.post('/scan/schedule', (req, res) => {
+  try {
+    const value = parseInt(req.body.scanIntervalValue, 10);
+    const unit = (req.body.scanIntervalUnit || '').trim().toLowerCase();
+
+    if (isNaN(value) || value < 0) {
+      return res.redirect(`${prefix}/?err=Invalid interval value.`);
+    }
+
+    if (value > 0 && !['hours', 'days', 'weeks'].includes(unit)) {
+      return res.redirect(`${prefix}/?err=Invalid interval unit.`);
+    }
+
+    // Read current config, modify it, and write it back
+    const currentConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    currentConfig.scanIntervalValue = value;
+    currentConfig.scanIntervalUnit = unit;
+
+    fs.writeFileSync(configPath, JSON.stringify(currentConfig, null, 2), 'utf8');
+
+    // Update active scheduler
+    setupScanScheduler();
+
+    if (value === 0) {
+      res.redirect(`${prefix}/?success=Scheduled auto-scan disabled.`);
+    } else {
+      res.redirect(`${prefix}/?success=Auto-scan schedule saved: Runs every ${value} ${unit}!`);
+    }
+  } catch (err) {
+    console.error('Failed to update scan schedule:', err);
+    res.redirect(`${prefix}/?err=Failed to save scan schedule.`);
+  }
 });
 
 // Add New User Port
@@ -191,11 +288,6 @@ adminRouter.post('/permission/delete/:id', async (req, res) => {
     
     if (!perm) {
       return res.redirect(`${prefix}/?err=Permission record not found.`);
-    }
-    
-    // System protection: User 1 must always have root access
-    if (perm.username === 'User 1' && perm.allowedFolder === '' && perm.port === 8080) {
-      return res.redirect(`${prefix}/?err=Mandatory Root Permission for System User 1 cannot be revoked.`);
     }
     
     await dbRun('DELETE FROM user_permissions WHERE id = ?', [permId]);
@@ -545,6 +637,9 @@ async function startServer() {
     for (const u of users) {
       startUserListener(u.port);
     }
+    
+    // Setup background scan scheduler
+    setupScanScheduler();
     
     // Trigger boot-time background library scan
     console.log('Triggering background boot-time library scan...');

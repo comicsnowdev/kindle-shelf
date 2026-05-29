@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { exec } = require('child_process');
+const { execFile } = require('child_process');
 const yauzl = require('yauzl');
 const sharp = require('sharp');
 const { dbRun, dbGet, dbAll, THUMB_DIR } = require('./db');
@@ -263,36 +263,42 @@ function extractPdf(filePath, id, destCoverPath) {
     
     // Run pdftoppm to extract page 1
     // -f 1 (first page) -l 1 (last page) -png (png format) -r 75 (75 DPI is plenty for thumbnails)
-    exec(`pdftoppm -png -f 1 -l 1 -r 75 "${filePath}" "${tempPrefix}"`, async (err) => {
-      if (err) {
-        console.error(`PDF pdftoppm extract failed for ${title}:`, err.message);
-        await generateFallbackCover(title, author, 'pdf', destCoverPath);
-        return resolve({ title, author, hasCover: false });
-      }
-      
-      // pdftoppm outputs files like prefix-1.png or prefix-01.png or prefix-001.png
-      let tempFile = `${tempPrefix}-1.png`;
-      if (!fs.existsSync(tempFile)) {
-        tempFile = `${tempPrefix}-01.png`;
-      }
-      if (!fs.existsSync(tempFile)) {
-        tempFile = `${tempPrefix}-001.png`;
-      }
-      
-      if (fs.existsSync(tempFile)) {
-        try {
-          const buffer = fs.readFileSync(tempFile);
-          await processAndSaveCover(buffer, destCoverPath);
-          fs.unlinkSync(tempFile); // clean up
-          return resolve({ title, author, hasCover: true });
-        } catch (procErr) {
-          console.error(`PDF cover processing failed for ${title}:`, procErr.message);
+    // Using execFile with arguments array to completely prevent command injection
+    execFile('pdftoppm', ['-png', '-f', '1', '-l', '1', '-r', '75', filePath, tempPrefix], async (err) => {
+      try {
+        if (err) {
+          console.error(`PDF pdftoppm extract failed for ${title}:`, err.message);
+          await generateFallbackCover(title, author, 'pdf', destCoverPath);
+          return resolve({ title, author, hasCover: false });
         }
+        
+        // pdftoppm outputs files like prefix-1.png or prefix-01.png or prefix-001.png
+        let tempFile = `${tempPrefix}-1.png`;
+        if (!fs.existsSync(tempFile)) {
+          tempFile = `${tempPrefix}-01.png`;
+        }
+        if (!fs.existsSync(tempFile)) {
+          tempFile = `${tempPrefix}-001.png`;
+        }
+        
+        if (fs.existsSync(tempFile)) {
+          try {
+            const buffer = fs.readFileSync(tempFile);
+            await processAndSaveCover(buffer, destCoverPath);
+            fs.unlinkSync(tempFile); // clean up
+            return resolve({ title, author, hasCover: true });
+          } catch (procErr) {
+            console.error(`PDF cover processing failed for ${title}:`, procErr.message);
+          }
+        }
+        
+        // Fallback
+        await generateFallbackCover(title, author, 'pdf', destCoverPath);
+        resolve({ title, author, hasCover: false });
+      } catch (cbErr) {
+        console.error(`Fatal PDF extraction error for ${title}:`, cbErr.message);
+        resolve({ title, author, hasCover: false });
       }
-      
-      // Fallback
-      await generateFallbackCover(title, author, 'pdf', destCoverPath);
-      resolve({ title, author, hasCover: false });
     });
   });
 }
