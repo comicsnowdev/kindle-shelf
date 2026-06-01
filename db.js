@@ -1,4 +1,4 @@
-const sqlite3 = require('sqlite3').verbose();
+const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 
@@ -14,11 +14,15 @@ if (!fs.existsSync(THUMB_DIR)) {
   fs.mkdirSync(THUMB_DIR, { recursive: true });
 }
 
-const db = new sqlite3.Database(DB_FILE);
+const db = new Database(DB_FILE);
 
-function initDb() {
-  return new Promise((resolve, reject) => {
-    db.run(`
+// Set pragmas for better performance
+db.pragma('journal_mode = WAL');
+db.pragma('synchronous = NORMAL');
+
+async function initDb() {
+  try {
+    db.exec(`
       CREATE TABLE IF NOT EXISTS books (
         id TEXT PRIMARY KEY,
         filePath TEXT UNIQUE,
@@ -31,89 +35,51 @@ function initDb() {
         coverPath TEXT,
         mtime INTEGER,
         scannedAt INTEGER
-      )
-    `, (err) => {
-      if (err) {
-        console.error('Failed to initialize books schema:', err);
-        return reject(err);
-      }
-      
-      db.run(`
-        CREATE TABLE IF NOT EXISTS users (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          username TEXT UNIQUE,
-          port INTEGER UNIQUE
-        )
-      `, (err) => {
-        if (err) {
-          console.error('Failed to initialize users schema:', err);
-          return reject(err);
-        }
-        
-        db.run(`
-          CREATE TABLE IF NOT EXISTS user_permissions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            userId INTEGER,
-            allowedFolder TEXT,
-            FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE
-          )
-        `, (err) => {
-          if (err) {
-            console.error('Failed to initialize user_permissions schema:', err);
-            return reject(err);
-          }
-          
-          // Create indices for speed
-          db.run('CREATE INDEX IF NOT EXISTS idx_parent_dir ON books (parentDir)', (err) => {
-            if (err) console.error('Failed to create index parentDir:', err);
-            db.run('CREATE INDEX IF NOT EXISTS idx_file_path ON books (filePath)', async (err) => {
-              if (err) console.error('Failed to create index filePath:', err);
-              
-              // Seed default User 1 if database is empty
-              try {
-                const userCount = await dbGet('SELECT COUNT(*) as count FROM users');
-                if (userCount.count === 0) {
-                  console.log('Seeding default User 1 on port 8080...');
-                  await dbRun('INSERT INTO users (username, port) VALUES (?, ?)', ['User 1', 8080]);
-                }
-                resolve();
-              } catch (seedErr) {
-                console.error('Failed to seed default User 1:', seedErr);
-                reject(seedErr);
-              }
-            });
-          });
-        });
-      });
-    });
-  });
+      );
+
+      CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE,
+        port INTEGER UNIQUE
+      );
+
+      CREATE TABLE IF NOT EXISTS user_permissions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        userId INTEGER,
+        allowedFolder TEXT,
+        FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_parent_dir ON books (parentDir);
+      CREATE INDEX IF NOT EXISTS idx_file_path ON books (filePath);
+    `);
+
+    // Seed default User 1 if database is empty
+    const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get();
+    if (userCount.count === 0) {
+      console.log('Seeding default User 1 on port 8080...');
+      db.prepare('INSERT INTO users (username, port) VALUES (?, ?)').run('User 1', 8080);
+    }
+  } catch (err) {
+    console.error('Failed to initialize database schema:', err);
+    throw err;
+  }
 }
 
-function dbGet(sql, params = []) {
-  return new Promise((resolve, reject) => {
-    db.get(sql, params, (err, row) => {
-      if (err) reject(err);
-      else resolve(row);
-    });
-  });
+async function dbGet(sql, params = []) {
+  return db.prepare(sql).get(params);
 }
 
-function dbAll(sql, params = []) {
-  return new Promise((resolve, reject) => {
-    db.all(sql, params, (err, rows) => {
-      if (err) reject(err);
-      else resolve(rows);
-    });
-  });
+async function dbAll(sql, params = []) {
+  return db.prepare(sql).all(params);
 }
 
-function dbRun(sql, params = []) {
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, function(err) {
-      if (err) reject(err);
-      else resolve(this);
-    });
-  });
+async function dbRun(sql, params = []) {
+  const info = db.prepare(sql).run(params);
+  return {
+    lastID: info.lastInsertRowid,
+    changes: info.changes
+  };
 }
 
 module.exports = {
