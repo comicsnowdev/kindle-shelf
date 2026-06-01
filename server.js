@@ -97,7 +97,7 @@ adminRouter.get('/', async (req, res) => {
     `);
     
     // Scan distinct book folders in database for dropdown selection
-    const distinctDirs = await dbAll('SELECT DISTINCT parentDir FROM books WHERE parentDir != "" AND parentDir IS NOT NULL ORDER BY parentDir COLLATE NOCASE');
+    const distinctDirs = await dbAll('SELECT DISTINCT parentDir FROM books WHERE parentDir != \'\' AND parentDir IS NOT NULL ORDER BY parentDir COLLATE NOCASE');
     const availableFolders = distinctDirs.map(row => row.parentDir);
     
     // Dynamically read schedule configuration from config.json
@@ -526,7 +526,7 @@ userRouter.get('/download/:id', async (req, res) => {
     const ext = book.fileExtension.toLowerCase();
     
     // Kindle compatible formats enforcer
-    const KINDLE_COMPATIBLE_EXTS = ['.epub', '.mobi', '.azw', '.azw3', '.prc'];
+    const KINDLE_COMPATIBLE_EXTS = ['.mobi', '.azw', '.azw3', '.prc'];
     if (!KINDLE_COMPATIBLE_EXTS.includes(ext)) {
       return res.status(400).send('This format is not compatible with Kindle and cannot be downloaded.');
     }
