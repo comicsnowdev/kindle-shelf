@@ -81,7 +81,7 @@ function renderFolderView(options) {
     <div class="search-box">
       <form action="${cleanBaseUrl}/search" method="GET">
         <input type="text" name="q" placeholder="Search books, authors..." value="" class="search-input" required autocomplete="off">
-        <button type="submit" class="search-btn">Search</button>
+        <input type="submit" class="search-btn" value="Search">
       </form>
     </div>
   `;
@@ -123,11 +123,27 @@ function renderFolderView(options) {
   } else {
     contentHtml += `<div class="books-grid">`;
     for (const book of books) {
-      const formatBadge = book.fileExtension.replace('.', '').toUpperCase();
-      const isCompatible = ['.epub', '.mobi', '.azw', '.azw3', '.prc'].includes(book.fileExtension.toLowerCase());
-      const actionButton = isCompatible
-        ? `<a href="${cleanBaseUrl}/download/${book.id}" class="download-btn">📥 Download</a>`
-        : `<div class="incompatible-badge">⚠️ Not compatible with Kindle</div>`;
+      let formatButtonsHtml = '';
+      for (const format of book.formats) {
+        const formatBadge = format.fileExtension.replace('.', '').toUpperCase();
+        const isCompatible = ['.mobi', '.azw', '.azw3', '.prc'].includes(format.fileExtension.toLowerCase());
+        
+        if (isCompatible) {
+          formatButtonsHtml += `
+            <div style="margin-top: 8px; border-top: 1px solid #000; padding-top: 4px;">
+              <p style="font-family:sans-serif; font-size:11px; font-weight:bold; margin-bottom:4px;">${escapeHtml(formatBadge)} • ${escapeHtml(formatBytes(format.fileSize))}</p>
+              <a href="${cleanBaseUrl}/download/${format.id}" class="download-btn">📥 Download</a>
+            </div>
+          `;
+        } else {
+          formatButtonsHtml += `
+            <div style="margin-top: 8px; border-top: 1px solid #eee; padding-top: 4px;">
+              <p style="font-family:sans-serif; font-size:11px; font-weight:bold; margin-bottom:4px; color:#666;">${escapeHtml(formatBadge)} • ${escapeHtml(formatBytes(format.fileSize))}</p>
+              <div class="incompatible-badge" style="margin-top:0;">⚠️ Not compatible with Kindle</div>
+            </div>
+          `;
+        }
+      }
       
       contentHtml += `
         <div class="book-card">
@@ -137,8 +153,7 @@ function renderFolderView(options) {
           <div class="book-info">
             <h3 class="book-title">${escapeHtml(book.title)}</h3>
             <p class="book-author">${escapeHtml(book.author)}</p>
-            <p class="book-meta">${escapeHtml(formatBadge)} • ${escapeHtml(formatBytes(book.fileSize))}</p>
-            ${actionButton}
+            ${formatButtonsHtml}
           </div>
         </div>
       `;
@@ -207,11 +222,27 @@ function renderSearchView(options) {
   } else {
     contentHtml += `<div class="books-grid">`;
     for (const book of books) {
-      const formatBadge = book.fileExtension.replace('.', '').toUpperCase();
-      const isCompatible = ['.epub', '.mobi', '.azw', '.azw3', '.prc'].includes(book.fileExtension.toLowerCase());
-      const actionButton = isCompatible
-        ? `<a href="${cleanBaseUrl}/download/${book.id}" class="download-btn">📥 Download</a>`
-        : `<div class="incompatible-badge">⚠️ Not compatible with Kindle</div>`;
+      let formatButtonsHtml = '';
+      for (const format of book.formats) {
+        const formatBadge = format.fileExtension.replace('.', '').toUpperCase();
+        const isCompatible = ['.mobi', '.azw', '.azw3', '.prc'].includes(format.fileExtension.toLowerCase());
+        
+        if (isCompatible) {
+          formatButtonsHtml += `
+            <div style="margin-top: 8px; border-top: 1px solid #000; padding-top: 4px;">
+              <p style="font-family:sans-serif; font-size:11px; font-weight:bold; margin-bottom:4px;">${escapeHtml(formatBadge)} • ${escapeHtml(formatBytes(format.fileSize))}</p>
+              <a href="${cleanBaseUrl}/download/${format.id}" class="download-btn">📥 Download</a>
+            </div>
+          `;
+        } else {
+          formatButtonsHtml += `
+            <div style="margin-top: 8px; border-top: 1px solid #eee; padding-top: 4px;">
+              <p style="font-family:sans-serif; font-size:11px; font-weight:bold; margin-bottom:4px; color:#666;">${escapeHtml(formatBadge)} • ${escapeHtml(formatBytes(format.fileSize))}</p>
+              <div class="incompatible-badge" style="margin-top:0;">⚠️ Not compatible with Kindle</div>
+            </div>
+          `;
+        }
+      }
       
       contentHtml += `
         <div class="book-card">
@@ -221,9 +252,8 @@ function renderSearchView(options) {
           <div class="book-info">
             <h3 class="book-title">${escapeHtml(book.title)}</h3>
             <p class="book-author">${escapeHtml(book.author)}</p>
-            <p class="book-meta">${escapeHtml(formatBadge)} • ${escapeHtml(formatBytes(book.fileSize))}</p>
             <p class="book-folder">📁 Location: ${book.parentDir ? escapeHtml(book.parentDir) : 'Library Root'}</p>
-            ${actionButton}
+            ${formatButtonsHtml}
           </div>
         </div>
       `;

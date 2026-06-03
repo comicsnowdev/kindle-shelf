@@ -341,6 +341,46 @@ function isPathAllowed(currentSubdir, allowedFolders) {
   return false;
 }
 
+// Helper to group books by base filename
+function groupBooks(books) {
+  const groups = {};
+  // Sort books so that EPUBs come first for better metadata picking
+  const sortedBooks = [...books].sort((a, b) => {
+    if (a.fileExtension.toLowerCase() === '.epub') return -1;
+    if (b.fileExtension.toLowerCase() === '.epub') return 1;
+    return 0;
+  });
+
+  for (const book of sortedBooks) {
+    const baseName = book.fileName.replace(/\.[^/.]+$/, "");
+    if (!groups[baseName]) {
+      groups[baseName] = {
+        title: book.title,
+        author: book.author,
+        coverPath: book.coverPath,
+        parentDir: book.parentDir,
+        formats: []
+      };
+    }
+    groups[baseName].formats.push({
+      id: book.id,
+      fileExtension: book.fileExtension,
+      fileSize: book.fileSize
+    });
+  }
+
+  // Sort formats: azw3 > mobi > others
+  const priority = { '.azw3': 1, '.mobi': 2, '.prc': 3, '.azw': 4 };
+  return Object.values(groups).map(group => {
+    group.formats.sort((a, b) => {
+      const pa = priority[a.fileExtension.toLowerCase()] || 99;
+      const pb = priority[b.fileExtension.toLowerCase()] || 99;
+      return pa - pb;
+    });
+    return group;
+  });
+}
+
 // User Context Middleware - Resolves port to User and Folder Permissions
 userRouter.use(async (req, res, next) => {
   try {
@@ -424,18 +464,20 @@ userRouter.get('/browse/:subdir(*)?', async (req, res) => {
     }
     
     // Query book database cache for this folder
-    books = await dbAll(
+    const rawBooks = await dbAll(
       'SELECT * FROM books WHERE parentDir = ? ORDER BY title COLLATE NOCASE',
       [currentSubdir]
     );
     
+    const groupedBooks = groupBooks(rawBooks);
+    
     // Pagination slicing
     const page = parseInt(req.query.p, 10) || 1;
     const limit = 12;
-    const totalBooksCount = books.length;
+    const totalBooksCount = groupedBooks.length;
     const totalPages = Math.ceil(totalBooksCount / limit) || 1;
     const startIndex = (page - 1) * limit;
-    const paginatedBooks = books.slice(startIndex, startIndex + limit);
+    const paginatedBooks = groupedBooks.slice(startIndex, startIndex + limit);
     
     const html = renderFolderView({
       libraryName: LIBRARY_NAME,
@@ -479,13 +521,14 @@ userRouter.get('/search', async (req, res) => {
     
     // Filter results based on User allowed folders
     const allowedResults = results.filter(book => isPathAllowed(book.parentDir, req.allowedFolders));
+    const groupedResults = groupBooks(allowedResults);
     
     const page = parseInt(req.query.p, 10) || 1;
     const limit = 12;
-    const totalBooksCount = allowedResults.length;
+    const totalBooksCount = groupedResults.length;
     const totalPages = Math.ceil(totalBooksCount / limit) || 1;
     const startIndex = (page - 1) * limit;
-    const paginatedBooks = allowedResults.slice(startIndex, startIndex + limit);
+    const paginatedBooks = groupedResults.slice(startIndex, startIndex + limit);
     
     const html = renderSearchView({
       libraryName: LIBRARY_NAME,
