@@ -29,12 +29,43 @@ function openZip(filePath) {
           const entry = entries.get(name);
           if (!entry) return Promise.reject(new Error(`Entry not found: ${name}`));
           return new Promise((res, rej) => {
+            let timeoutId = setTimeout(() => {
+              cleanup();
+              rej(new Error(`Read stream timed out for ${name}`));
+            }, 10000);
+
+            let streamRef = null;
+
+            function cleanup() {
+              clearTimeout(timeoutId);
+              if (streamRef) {
+                try { streamRef.destroy(); } catch (_) {}
+              }
+            }
+
             zipfile.openReadStream(entry, (err, stream) => {
-              if (err) return rej(err);
+              if (err) {
+                clearTimeout(timeoutId);
+                return rej(err);
+              }
+              streamRef = stream;
               const chunks = [];
-              stream.on('data', chunk => chunks.push(chunk));
-              stream.on('end', () => res(Buffer.concat(chunks)));
-              stream.on('error', rej);
+              stream.on('data', chunk => {
+                clearTimeout(timeoutId);
+                timeoutId = setTimeout(() => {
+                  cleanup();
+                  rej(new Error(`Read stream timed out during data for ${name}`));
+                }, 10000);
+                chunks.push(chunk);
+              });
+              stream.on('end', () => {
+                cleanup();
+                res(Buffer.concat(chunks));
+              });
+              stream.on('error', (streamErr) => {
+                cleanup();
+                rej(streamErr);
+              });
             });
           });
         },
@@ -264,7 +295,7 @@ function extractPdf(filePath, id, destCoverPath) {
     // Run pdftoppm to extract page 1
     // -f 1 (first page) -l 1 (last page) -png (png format) -r 75 (75 DPI is plenty for thumbnails)
     // Using execFile with arguments array to completely prevent command injection
-    execFile('pdftoppm', ['-png', '-f', '1', '-l', '1', '-r', '75', filePath, tempPrefix], async (err) => {
+    execFile('pdftoppm', ['-png', '-f', '1', '-l', '1', '-r', '75', filePath, tempPrefix], { timeout: 15000 }, async (err) => {
       try {
         if (err) {
           console.error(`PDF pdftoppm extract failed for ${title}:`, err.message);
