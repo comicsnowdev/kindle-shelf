@@ -3,3 +3,13 @@ allowBuilds:
   sharp: true
 minimumReleaseAgeExclude:
   - sharp@0.35.0
+  - qs@6.15.4
+  - qs@6.16.0
+  - sharp@0.35.4
+  - proxy-addr@2.0.8
+overrides:
+  proxy-addr@>=1.1.0 <2.0.8: ^2.0.8
+  qs@>=2.2.5 <6.16.0: ^6.16.0
+  qs@>=6.14.2 <=6.15.3: ^6.15.4
+  sharp@<0.35.0: ^0.35.0
+  sharp@<0.35.4: ^0.35.4
