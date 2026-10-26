@@ -601,14 +601,23 @@ userRouter.get('/thumbnail/:id', async (req, res) => {
     }
     
     const thumbPath = path.join(THUMB_DIR, `${bookId}.jpg`);
-    if (fs.existsSync(thumbPath)) {
-      res.setHeader('Content-Type', 'image/jpeg');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      return res.sendFile(thumbPath);
-    }
-    res.status(404).send('Not Found');
+
+    res.sendFile(thumbPath, {
+      headers: {
+        'Content-Type': 'image/jpeg',
+        'Cache-Control': 'public, max-age=86400'
+      }
+    }, (err) => {
+      if (err) {
+        if (!res.headersSent) {
+          res.status(404).send('Not Found');
+        }
+      }
+    });
   } catch (err) {
-    res.status(500).send('Server Error');
+    if (!res.headersSent) {
+      res.status(500).send('Server Error');
+    }
   }
 });
 
