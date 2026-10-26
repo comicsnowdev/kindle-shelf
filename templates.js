@@ -757,5 +757,6 @@ function renderAdminView(options) {
 module.exports = {
   renderFolderView,
   renderSearchView,
-  renderAdminView
+  renderAdminView,
+  escapeHtml
 };
