@@ -1,0 +1,12 @@
+node_modules
+data/
+config.json
+kindle-shelf.service
+.git
+.github
+tests/
+.antigravitycli
+.agent-handoff.md
+conductor/
+*.log
+.DS_Store
