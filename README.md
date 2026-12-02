@@ -65,3 +65,9 @@ Run the unit test suite with Node's built-in test runner:
 ```bash
 npm test
 ```
+
+## Support
+
+If you find Kindle Shelf useful, consider supporting development:
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/comicsnow)

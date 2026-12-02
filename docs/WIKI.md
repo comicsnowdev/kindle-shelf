@@ -131,3 +131,9 @@ Verify `pdftoppm` is installed and on `PATH` (`which pdftoppm`). On Debian or Ub
 ### 404 on `/` or missing CSS
 
 If `basePath` (or `baseUrl`) is set in `config.json` (for example `"/books"`), access both the Admin Console and the user port under that prefix (such as `http://localhost:7979/books` and `http://localhost:8080/books`).
+
+## Support
+
+If you find Kindle Shelf useful, consider supporting development:
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/comicsnow)
