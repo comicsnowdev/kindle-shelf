@@ -41,7 +41,9 @@ async function initDb() {
       CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT UNIQUE,
-        port INTEGER UNIQUE
+        port INTEGER UNIQUE,
+        pinHash TEXT,
+        sessionVersion INTEGER DEFAULT 1
       );
 
       CREATE TABLE IF NOT EXISTS user_permissions (
@@ -53,7 +55,11 @@ async function initDb() {
 
       CREATE INDEX IF NOT EXISTS idx_parent_dir ON books (parentDir);
       CREATE INDEX IF NOT EXISTS idx_file_path ON books (filePath);
+      CREATE INDEX IF NOT EXISTS idx_file_extension ON books (fileExtension);
     `);
+
+    // Migrate existing users table if columns are missing
+    migrateUsersTable(db);
 
     // Clean up any orphaned permissions from before foreign_keys was enforced
     db.prepare('DELETE FROM user_permissions WHERE userId NOT IN (SELECT id FROM users)').run();
@@ -86,9 +92,20 @@ async function dbRun(sql, params = []) {
   };
 }
 
+function migrateUsersTable(targetDb = db) {
+  const cols = new Set(targetDb.pragma('table_info(users)').map((c) => c.name));
+  if (!cols.has('pinHash')) {
+    targetDb.exec('ALTER TABLE users ADD COLUMN pinHash TEXT');
+  }
+  if (!cols.has('sessionVersion')) {
+    targetDb.exec('ALTER TABLE users ADD COLUMN sessionVersion INTEGER DEFAULT 1');
+  }
+}
+
 module.exports = {
   db,
   initDb,
+  migrateUsersTable,
   dbGet,
   dbAll,
   dbRun,

@@ -1,0 +1,13 @@
+{
+  "libraryName": "My Library",
+  "libraries": [
+    "/path/to/books",
+    "/path/to/more-books"
+  ],
+  "port": 7878,
+  "adminPort": 7979,
+  "adminHost": "127.0.0.1",
+  "basePath": "",
+  "requireLogin": false,
+  "scanInterval": 300
+}

@@ -183,6 +183,57 @@ p {
   font-size: 18px;
 }
 
+/* High-Contrast E-Ink Sort & Format Filter Bar */
+.controls-bar {
+  border: 2px solid #000000;
+  background-color: #ffffff;
+  padding: 10px 12px;
+  margin: 12px 0 18px 0;
+}
+
+.control-group {
+  margin-bottom: 8px;
+  line-height: 2.2;
+}
+
+.control-group:last-child {
+  margin-bottom: 0;
+}
+
+.control-label {
+  display: inline-block;
+  font-family: sans-serif;
+  font-size: 13px;
+  font-weight: bold;
+  min-width: 60px;
+  margin-right: 6px;
+  color: #000000;
+}
+
+.control-pills {
+  display: inline;
+}
+
+.filter-pill {
+  display: inline-block;
+  border: 2px solid #000000;
+  background-color: #ffffff;
+  color: #000000;
+  font-family: sans-serif;
+  font-size: 13px;
+  font-weight: bold;
+  text-decoration: none;
+  padding: 6px 12px;
+  margin: 3px 4px 3px 0;
+  line-height: 1.2;
+}
+
+.filter-pill.active,
+.filter-pill:active {
+  background-color: #000000;
+  color: #ffffff;
+}
+
 /* Books List - Bulletproof Float layout */
 .books-grid {
   margin-top: 15px;
@@ -378,4 +429,56 @@ p {
 
 .footer a {
   color: #666666;
+}
+
+/* Zero-JS E-Ink Login Form & Nav Logout */
+.nav-form {
+  display: inline;
+  margin: 0;
+}
+
+.login-box {
+  max-width: 420px;
+  margin: 30px auto;
+  border: 3px solid #000000;
+  padding: 20px;
+  background-color: #ffffff;
+}
+
+.login-field {
+  margin-bottom: 16px;
+}
+
+.login-field label {
+  display: block;
+  font-family: sans-serif;
+  font-size: 14px;
+  font-weight: bold;
+  margin-bottom: 6px;
+}
+
+.login-input {
+  width: 100%;
+  padding: 10px;
+  font-size: 16px;
+  border: 2px solid #000000;
+  background-color: #ffffff;
+  color: #000000;
+}
+
+.login-btn {
+  width: 100%;
+  padding: 12px;
+  font-family: sans-serif;
+  font-size: 16px;
+  font-weight: bold;
+  border: 2px solid #000000;
+  background-color: #000000;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.error-banner {
+  border-left: 8px solid #000000;
+  font-weight: bold;
 }
