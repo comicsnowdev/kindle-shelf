@@ -8,6 +8,7 @@ const { dbRun, dbGet, dbAll, THUMB_DIR } = require('./db');
 
 // Supported formats (All indexed books/comics)
 const SUPPORTED_EXTS = ['.epub', '.cbz', '.pdf', '.mobi', '.cbr', '.azw', '.azw3', '.prc'];
+const MAX_ZIP_ENTRY_BYTES = 50 * 1024 * 1024; // 50 MB cap for zip entry reads
 
 let isScanning = false;
 
@@ -28,6 +29,9 @@ function openZip(filePath) {
         readBuffer(name) {
           const entry = entries.get(name);
           if (!entry) return Promise.reject(new Error(`Entry not found: ${name}`));
+          if (entry.uncompressedSize > MAX_ZIP_ENTRY_BYTES) {
+            return Promise.reject(new Error(`Entry ${name} exceeds max size (${entry.uncompressedSize} bytes)`));
+          }
           return new Promise((res, rej) => {
             let timeoutId = setTimeout(() => {
               cleanup();
@@ -35,6 +39,7 @@ function openZip(filePath) {
             }, 10000);
 
             let streamRef = null;
+            let totalBytes = 0;
 
             function cleanup() {
               clearTimeout(timeoutId);
@@ -51,6 +56,11 @@ function openZip(filePath) {
               streamRef = stream;
               const chunks = [];
               stream.on('data', chunk => {
+                totalBytes += chunk.length;
+                if (totalBytes > MAX_ZIP_ENTRY_BYTES) {
+                  cleanup();
+                  return rej(new Error(`Entry ${name} exceeded max size during read`));
+                }
                 clearTimeout(timeoutId);
                 timeoutId = setTimeout(() => {
                   cleanup();
@@ -421,19 +431,47 @@ async function scanFile(filePath, libraryRoot) {
   ]);
 }
 
-// Recursively traverse directory
-function getFilesRecursive(dir, fileList = []) {
-  if (!fs.existsSync(dir)) return fileList;
-  const files = fs.readdirSync(dir);
-  for (const f of files) {
-    const fullPath = path.join(dir, f);
-    if (fs.statSync(fullPath).isDirectory()) {
-      getFilesRecursive(fullPath, fileList);
-    } else {
+// Recursively traverse directory without blocking the event loop or following symlinks
+async function getFilesRecursive(dir, fileList = []) {
+  let entries;
+  try {
+    entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  } catch (err) {
+    console.warn(`Cannot read directory ${dir}: ${err.message}`);
+    return fileList;
+  }
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await getFilesRecursive(fullPath, fileList);
+    } else if (entry.isFile()) {
       fileList.push(fullPath);
     }
   }
   return fileList;
+}
+
+// Clean up orphaned records for files that were deleted in scanned libraries
+async function cleanupOrphanedBooks(activeIds, scannedLibs) {
+  if (!scannedLibs || scannedLibs.length === 0) return 0;
+  const existingBooks = await dbAll('SELECT id, filePath, coverPath FROM books');
+  let removed = 0;
+  for (const book of existingBooks) {
+    const inScannedLib = scannedLibs.some(
+      (lib) => book.filePath && (book.filePath.startsWith(lib + path.sep) || book.filePath === lib)
+    );
+    if (inScannedLib && !activeIds.has(book.id)) {
+      console.log(`Cleaning up deleted file from DB: ${book.id}`);
+      await dbRun('DELETE FROM books WHERE id = ?', [book.id]);
+      const coverImg = path.join(THUMB_DIR, `${book.id}.jpg`);
+      if (fs.existsSync(coverImg)) {
+        fs.unlinkSync(coverImg);
+      }
+      removed++;
+    }
+  }
+  return removed;
 }
 
 // Core library scan trigger
@@ -452,6 +490,8 @@ async function scanLibrary() {
     }
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     const libraries = config.libraries || [];
+    const activeIds = new Set();
+    const scannedLibs = [];
     
     for (const libPath of libraries) {
       if (!fs.existsSync(libPath)) {
@@ -460,29 +500,18 @@ async function scanLibrary() {
       }
       
       console.log(`Scanning Library path: ${libPath}`);
-      const files = getFilesRecursive(libPath);
+      const files = await getFilesRecursive(libPath);
       console.log(`Found ${files.length} physical files. Processing...`);
+      scannedLibs.push(path.resolve(libPath));
       
-      const activeIds = [];
       for (const filePath of files) {
         await scanFile(filePath, libPath);
         const id = crypto.createHash('md5').update(filePath).digest('hex');
-        activeIds.push(id);
-      }
-      
-      // Clean up orphaned records for files that were deleted
-      const existingBooks = await dbAll('SELECT id, coverPath FROM books');
-      for (const book of existingBooks) {
-        if (!activeIds.includes(book.id)) {
-          console.log(`Cleaning up deleted file from DB: ${book.id}`);
-          await dbRun('DELETE FROM books WHERE id = ?', [book.id]);
-          const coverImg = path.join(THUMB_DIR, `${book.id}.jpg`);
-          if (fs.existsSync(coverImg)) {
-            fs.unlinkSync(coverImg);
-          }
-        }
+        activeIds.add(id);
       }
     }
+
+    await cleanupOrphanedBooks(activeIds, scannedLibs);
     console.log('--- SCAN COMPLETE ---');
   } catch (err) {
     console.error('Scan encountered an error:', err);
@@ -493,5 +522,8 @@ async function scanLibrary() {
 
 module.exports = {
   scanLibrary,
-  getIsScanning: () => isScanning
+  getIsScanning: () => isScanning,
+  getFilesRecursive,
+  cleanupOrphanedBooks,
+  MAX_ZIP_ENTRY_BYTES
 };

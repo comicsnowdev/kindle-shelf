@@ -16,9 +16,10 @@ if (!fs.existsSync(THUMB_DIR)) {
 
 const db = new Database(DB_FILE);
 
-// Set pragmas for better performance
+// Set pragmas for better performance and referential integrity
 db.pragma('journal_mode = WAL');
 db.pragma('synchronous = NORMAL');
+db.pragma('foreign_keys = ON');
 
 async function initDb() {
   try {
@@ -53,6 +54,9 @@ async function initDb() {
       CREATE INDEX IF NOT EXISTS idx_parent_dir ON books (parentDir);
       CREATE INDEX IF NOT EXISTS idx_file_path ON books (filePath);
     `);
+
+    // Clean up any orphaned permissions from before foreign_keys was enforced
+    db.prepare('DELETE FROM user_permissions WHERE userId NOT IN (SELECT id FROM users)').run();
 
     // Seed default User 1 if database is empty
     const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get();

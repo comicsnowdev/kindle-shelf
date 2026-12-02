@@ -7,7 +7,6 @@ const { renderFolderView, renderSearchView, renderAdminView } = require('./templ
 
 // Main Admin Configuration
 const ADMIN_PORT = 7979;
-const LIBRARY_NAME = "Kindle Bookshelf";
 
 // State to track dynamic user port listeners
 const activeListeners = {}; // mapping: port (number) -> http.Server instance
@@ -60,9 +59,26 @@ function setupScanScheduler() {
   }
 }
 
+function loadConfig(filePath = configPath) {
+  try {
+    if (!fs.existsSync(filePath)) return {};
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch (err) {
+    console.error(`Failed to parse config at ${filePath}:`, err.message);
+    return {};
+  }
+}
+
+function writeConfigAtomic(filePath, data) {
+  const tmpPath = `${filePath}.tmp.${process.pid}`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmpPath, filePath);
+}
+
 // Read config for port and baseUrl
-const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-const PORT = config.port || 8080;
+const config = loadConfig(configPath);
+const DEFAULT_USER_PORT = parseInt(process.env.PORT, 10) || config.port || 8080;
+const LIBRARY_NAME = config.libraryName || 'Kindle Bookshelf';
 
 // Setup clean baseUrl prefix
 const configBaseUrl = (config.baseUrl || '').trim().replace(/\/+$/, '');
@@ -154,12 +170,12 @@ adminRouter.post('/scan/schedule', (req, res) => {
       return res.redirect(`${prefix}/?err=Invalid interval unit.`);
     }
 
-    // Read current config, modify it, and write it back
-    const currentConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    // Read current config, modify it, and write it back atomically
+    const currentConfig = loadConfig(configPath);
     currentConfig.scanIntervalValue = value;
     currentConfig.scanIntervalUnit = unit;
 
-    fs.writeFileSync(configPath, JSON.stringify(currentConfig, null, 2), 'utf8');
+    writeConfigAtomic(configPath, currentConfig);
 
     // Update active scheduler
     setupScanScheduler();
@@ -208,7 +224,7 @@ adminRouter.post('/user/add', async (req, res) => {
     const userRes = await dbRun('INSERT INTO users (username, port) VALUES (?, ?)', [username, port]);
     
     // Dynamically start port listener
-    const started = startUserListener(port);
+    const started = await startUserListener(port);
     if (started) {
       res.redirect(`${prefix}/?success=User "${username}" created and listener active on port :${port}!`);
     } else {
@@ -232,8 +248,8 @@ adminRouter.post('/user/delete/:id', async (req, res) => {
       return res.redirect(`${prefix}/?err=User not found.`);
     }
     
-    if (user.port === 8080) {
-      return res.redirect(`${prefix}/?err=System Default User (Port 8080) cannot be deleted.`);
+    if (user.port === DEFAULT_USER_PORT) {
+      return res.redirect(`${prefix}/?err=System Default User (Port ${DEFAULT_USER_PORT}) cannot be deleted.`);
     }
     
     // Stop listener first
@@ -326,13 +342,13 @@ const MIME_TYPES = {
   '.zip': 'application/zip'
 };
 
-// Security Helper: Checks recursively if a subdir matches an allowed folder path
+// Security Helper: Checks recursively if a subdir matches an allowed folder path (case-sensitive)
 function isPathAllowed(currentSubdir, allowedFolders) {
   if (allowedFolders.includes('')) return true; // root access allowed
   
-  const normalizedCurrent = currentSubdir.replace(/\\/g, '/').toLowerCase();
+  const normalizedCurrent = currentSubdir.replace(/\\/g, '/');
   for (const folder of allowedFolders) {
-    const normalizedAllowed = folder.replace(/\\/g, '/').toLowerCase();
+    const normalizedAllowed = folder.replace(/\\/g, '/');
     if (normalizedCurrent === normalizedAllowed || 
         normalizedCurrent.startsWith(normalizedAllowed + '/')) {
       return true;
@@ -500,7 +516,8 @@ userRouter.get('/browse/:subdir(*)?', async (req, res) => {
 
 // Fallback "/" root routing for standard ports
 userRouter.get('/', (req, res) => {
-  res.redirect(`${prefix}/browse`);
+  const qs = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+  res.redirect(`${prefix}/browse${qs}`);
 });
 
 // Secure Search Route
@@ -568,20 +585,28 @@ userRouter.get('/download/:id', async (req, res) => {
     
     const ext = book.fileExtension.toLowerCase();
     
-    // Kindle compatible formats enforcer
-    const KINDLE_COMPATIBLE_EXTS = ['.mobi', '.azw', '.azw3', '.prc'];
-    if (!KINDLE_COMPATIBLE_EXTS.includes(ext)) {
-      return res.status(400).send('This format is not compatible with Kindle and cannot be downloaded.');
+    // Allow downloading any supported format rendered by the UI
+    if (!MIME_TYPES[ext]) {
+      return res.status(400).send('This format is not supported for download.');
     }
     
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
     const safeFileName = encodeURIComponent(book.fileName);
+    const stat = fs.statSync(book.filePath);
     
     res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"; filename*=UTF-8''${safeFileName}`);
-    res.setHeader('Content-Length', book.fileSize);
+    res.setHeader('Content-Length', stat.size);
     
     const stream = fs.createReadStream(book.filePath);
+    stream.on('error', (streamErr) => {
+      console.error('Download stream error:', streamErr);
+      if (!res.headersSent) {
+        res.status(500).send('Failed to read book file from disk.');
+      } else {
+        res.destroy(streamErr);
+      }
+    });
     stream.pipe(res);
   } catch (err) {
     console.error('User download error:', err);
@@ -631,28 +656,39 @@ userApp.use(prefix || '/', userRouter);
 function startUserListener(port) {
   if (activeListeners[port]) {
     console.log(`Port listener :${port} is already running.`);
-    return true;
+    return Promise.resolve(true);
   }
-  
-  try {
-    const server = userApp.listen(port, '0.0.0.0', () => {
-      console.log(`[USER PORT] Server active & listening on: http://0.0.0.0:${port}${prefix}`);
-    });
-    
-    // Trap listener errors (EADDRINUSE) so it doesn't crash the main process!
-    server.on('error', (err) => {
-      console.error(`Error on dynamic port listener :${port}:`, err.message);
-      if (activeListeners[port]) {
-        delete activeListeners[port];
-      }
-    });
-    
-    activeListeners[port] = server;
-    return true;
-  } catch (e) {
-    console.error(`Failed to bind to port :${port}:`, e);
-    return false;
-  }
+
+  return new Promise((resolve) => {
+    try {
+      const server = userApp.listen(port, '0.0.0.0');
+      let settled = false;
+
+      server.once('listening', () => {
+        if (!settled) {
+          settled = true;
+          activeListeners[port] = server;
+          console.log(`[USER PORT] Server active & listening on: http://0.0.0.0:${port}${prefix}`);
+          resolve(true);
+        }
+      });
+
+      // Trap listener errors (EADDRINUSE) so it doesn't crash the main process!
+      server.on('error', (err) => {
+        console.error(`Error on dynamic port listener :${port}:`, err.message);
+        if (activeListeners[port]) {
+          delete activeListeners[port];
+        }
+        if (!settled) {
+          settled = true;
+          resolve(false);
+        }
+      });
+    } catch (e) {
+      console.error(`Failed to bind to port :${port}:`, e);
+      resolve(false);
+    }
+  });
 }
 
 function stopUserListener(port) {
@@ -676,18 +712,22 @@ async function startServer() {
     await initDb();
     
     // Spawn Admin Server (port 7979)
-    adminApp.listen(ADMIN_PORT, '0.0.0.0', () => {
+    const adminServer = adminApp.listen(ADMIN_PORT, '0.0.0.0', () => {
       console.log(`====================================================`);
       console.log(` KINDLE SHELF - ADMIN CONSOLE ACTIVE `);
       console.log(` Manage everything here: http://localhost:${ADMIN_PORT}${prefix} `);
       console.log(`====================================================`);
+    });
+    adminServer.on('error', (err) => {
+      console.error(`Admin server error on port :${ADMIN_PORT}:`, err.message);
+      process.exit(1);
     });
     
     // Retrieve users from database and dynamically start port listeners
     const users = await dbAll('SELECT port FROM users');
     console.log(`Starting ${users.length} configured user port listeners...`);
     for (const u of users) {
-      startUserListener(u.port);
+      await startUserListener(u.port);
     }
     
     // Setup background scan scheduler
@@ -696,6 +736,21 @@ async function startServer() {
     // Trigger boot-time background library scan
     console.log('Triggering background boot-time library scan...');
     scanLibrary().catch(err => console.error('Background boot-time scan error:', err));
+
+    const shutdown = (signal) => {
+      console.log(`Received ${signal}, shutting down gracefully...`);
+      if (scanIntervalId) clearInterval(scanIntervalId);
+      for (const p of Object.keys(activeListeners)) {
+        stopUserListener(Number(p));
+      }
+      adminServer.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 5000).unref();
+    };
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
+    process.on('unhandledRejection', (reason) => {
+      console.error('Unhandled Promise Rejection:', reason);
+    });
     
   } catch (err) {
     console.error('Failed to start Kindle Shelf system:', err);
@@ -703,4 +758,17 @@ async function startServer() {
   }
 }
 
-startServer();
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = {
+  adminApp,
+  userApp,
+  isPathAllowed,
+  groupBooks,
+  startUserListener,
+  stopUserListener,
+  writeConfigAtomic,
+  loadConfig
+};
