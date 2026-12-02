@@ -71,3 +71,7 @@ npm test
 If you find Kindle Shelf useful, consider supporting development:
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/comicsnow)
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

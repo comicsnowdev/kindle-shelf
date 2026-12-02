@@ -1,6 +1,7 @@
 {
   "name": "kindle-shelf",
   "version": "1.0.0",
+  "license": "MIT",
   "description": "Lightweight, zero-JS Ubooquity-like server tailored exclusively for Kindle",
   "main": "server.js",
   "scripts": {
