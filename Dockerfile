@@ -15,6 +15,10 @@ FROM node:20-slim AS runtime
 
 ENV NODE_ENV=production
 
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends poppler-utils \
+  && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules

@@ -4,28 +4,60 @@ const { execFile } = require('child_process');
 const { openZip } = require('./zipReader');
 const { generateFallbackCover, processAndSaveCover } = require('./coverGenerator');
 
-function findCoverHref(opfStr) {
-  const itemMatch = opfStr.match(/<item[^>]+href=["']([^"']+)["'][^>]+properties=["']cover-image["']/i) ||
-                    opfStr.match(/<item[^>]+properties=["']cover-image["'][^>]+href=["']([^"']+)["']/i);
-  if (itemMatch) return itemMatch[1];
+function getAttrValue(attrText, attrName) {
+  const re = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i');
+  const match = attrText.match(re);
+  return match ? (match[1] !== undefined ? match[1] : match[2]) : null;
+}
 
-  const metaCoverMatch = opfStr.match(/<meta[^>]+name=["']cover["'][^>]+content=["']([^"']+)["']/i) ||
-                         opfStr.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']cover["']/i);
-  if (metaCoverMatch) {
-    const coverId = metaCoverMatch[1];
-    const itemByIdRegex = new RegExp(`<item[^>]+id=["']${coverId}["'][^>]+href=["']([^"']+)["']`, 'i');
-    const itemByIdMatch = opfStr.match(itemByIdRegex);
-    if (itemByIdMatch) return itemByIdMatch[1];
+function findCoverHref(opfStr) {
+  if (typeof opfStr !== 'string' || !opfStr) return null;
+
+  const itemTags = opfStr.match(/<item\b[^>]*>/gi) || [];
+  for (const tag of itemTags) {
+    const props = getAttrValue(tag, 'properties');
+    if (props && props.split(/\s+/).some((p) => p.toLowerCase() === 'cover-image')) {
+      const href = getAttrValue(tag, 'href');
+      if (href) return href;
+    }
   }
 
-  const fallbackMatch = opfStr.match(/<item[^>]+id=["'][^"']*cover[^"']*["'][^>]+href=["']([^"']+)["']/i) ||
-                        opfStr.match(/<item[^>]+href=["']([^"']+)["'][^>]+id=["'][^"']*cover[^"']*["']/i);
-  return fallbackMatch ? fallbackMatch[1] : null;
+  let coverId = null;
+  const metaTags = opfStr.match(/<meta\b[^>]*>/gi) || [];
+  for (const tag of metaTags) {
+    const name = getAttrValue(tag, 'name');
+    if (name && name.toLowerCase() === 'cover') {
+      coverId = getAttrValue(tag, 'content');
+      if (coverId) break;
+    }
+  }
+
+  if (coverId) {
+    const targetId = coverId.toLowerCase();
+    for (const tag of itemTags) {
+      const id = getAttrValue(tag, 'id');
+      if (id && id.toLowerCase() === targetId) {
+        const href = getAttrValue(tag, 'href');
+        if (href) return href;
+      }
+    }
+  }
+
+  for (const tag of itemTags) {
+    const id = getAttrValue(tag, 'id');
+    if (id && id.toLowerCase().includes('cover')) {
+      const href = getAttrValue(tag, 'href');
+      if (href) return href;
+    }
+  }
+
+  return null;
 }
 
 // EPUB Extraction
 async function extractEpub(filePath, id, destCoverPath) {
   let zip = null;
+  const fallbackTitle = path.basename(filePath, path.extname(filePath));
   try {
     zip = await openZip(filePath);
     if (!zip.entries.has('META-INF/container.xml')) {
@@ -42,14 +74,16 @@ async function extractEpub(filePath, id, destCoverPath) {
     const opfStr = (await zip.readBuffer(opfPath)).toString('utf8');
     const titleMatch = opfStr.match(/<dc:title[^>]*>([^<]+)<\/dc:title>/i);
     const authorMatch = opfStr.match(/<dc:creator[^>]*>([^<]+)<\/dc:creator>/i);
-    const title = titleMatch ? titleMatch[1].trim() : path.basename(filePath, '.epub');
+    const title = titleMatch ? titleMatch[1].trim() : fallbackTitle;
     const author = authorMatch ? authorMatch[1].trim() : 'Unknown Author';
 
     let coverBuffer = null;
     let coverHref = findCoverHref(opfStr);
 
     if (coverHref) {
-      coverHref = decodeURIComponent(coverHref);
+      try {
+        coverHref = decodeURIComponent(coverHref);
+      } catch (_) {}
       const opfDir = path.dirname(opfPath);
       const fullCoverPath = opfDir !== '.' ? path.posix.join(opfDir, coverHref) : coverHref;
 
@@ -75,9 +109,8 @@ async function extractEpub(filePath, id, destCoverPath) {
     return { title, author, hasCover: false };
   } catch (err) {
     console.error(`EPUB parse failed for ${path.basename(filePath)}:`, err.message);
-    const title = path.basename(filePath, '.epub');
-    await generateFallbackCover(title, 'Unknown Author', 'epub', destCoverPath);
-    return { title, author: 'Unknown Author', hasCover: false };
+    await generateFallbackCover(fallbackTitle, 'Unknown Author', 'epub', destCoverPath);
+    return { title: fallbackTitle, author: 'Unknown Author', hasCover: false };
   } finally {
     if (zip) zip.close();
   }
@@ -86,6 +119,7 @@ async function extractEpub(filePath, id, destCoverPath) {
 // CBZ Extraction
 async function extractCbz(filePath, id, destCoverPath) {
   let zip = null;
+  const title = path.basename(filePath, path.extname(filePath));
   try {
     zip = await openZip(filePath);
     const entries = Array.from(zip.entries.keys())
@@ -101,11 +135,9 @@ async function extractCbz(filePath, id, destCoverPath) {
     const buffer = await zip.readBuffer(entries[0]);
     await processAndSaveCover(buffer, destCoverPath);
 
-    const title = path.basename(filePath, '.cbz');
     return { title, author: 'Comic Book', hasCover: true };
   } catch (err) {
     console.error(`CBZ parse failed for ${path.basename(filePath)}:`, err.message);
-    const title = path.basename(filePath, '.cbz');
     await generateFallbackCover(title, 'Comic Book', 'cbz', destCoverPath);
     return { title, author: 'Comic Book', hasCover: false };
   } finally {
@@ -116,46 +148,48 @@ async function extractCbz(filePath, id, destCoverPath) {
 // PDF Extraction using native `pdftoppm`
 function extractPdf(filePath, id, destCoverPath) {
   return new Promise((resolve) => {
-    const title = path.basename(filePath, '.pdf');
+    const title = path.basename(filePath, path.extname(filePath));
     const author = 'PDF Document';
     const tempPrefix = path.join(path.dirname(destCoverPath), `temp_${id}`);
+    const tempFile = `${tempPrefix}.png`;
 
-    execFile('pdftoppm', ['-png', '-f', '1', '-l', '1', '-r', '75', filePath, tempPrefix], { timeout: 15000 }, async (err) => {
-      try {
-        if (err) {
-          console.error(`PDF pdftoppm extract failed for ${title}:`, err.message);
-          await generateFallbackCover(title, author, 'pdf', destCoverPath);
-          return resolve({ title, author, hasCover: false });
-        }
-
-        const candidates = [`${tempPrefix}-1.png`, `${tempPrefix}-01.png`, `${tempPrefix}-001.png`];
-        const tempFile = candidates.find((candidate) => fs.existsSync(candidate));
-
-        if (tempFile) {
-          try {
+    execFile(
+      'pdftoppm',
+      ['-png', '-f', '1', '-l', '1', '-r', '75', '-singlefile', '--', filePath, tempPrefix],
+      { timeout: 15000 },
+      async (err) => {
+        let result = { title, author, hasCover: false };
+        try {
+          if (err) {
+            console.error(`PDF pdftoppm extract failed for ${title}:`, err.message);
+            await generateFallbackCover(title, author, 'pdf', destCoverPath);
+          } else if (fs.existsSync(tempFile)) {
             const buffer = fs.readFileSync(tempFile);
             await processAndSaveCover(buffer, destCoverPath);
-            fs.unlinkSync(tempFile);
-            return resolve({ title, author, hasCover: true });
-          } catch (procErr) {
-            console.error(`PDF cover processing failed for ${title}:`, procErr.message);
+            result = { title, author, hasCover: true };
+          } else {
+            await generateFallbackCover(title, author, 'pdf', destCoverPath);
           }
+        } catch (procErr) {
+          console.error(`PDF cover processing failed for ${title}:`, procErr.message);
+          try {
+            await generateFallbackCover(title, author, 'pdf', destCoverPath);
+          } catch (_) {}
+        } finally {
+          try {
+            if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
+          } catch (_) {}
         }
-
-        await generateFallbackCover(title, author, 'pdf', destCoverPath);
-        resolve({ title, author, hasCover: false });
-      } catch (cbErr) {
-        console.error(`Fatal PDF extraction error for ${title}:`, cbErr.message);
-        resolve({ title, author, hasCover: false });
+        resolve(result);
       }
-    });
+    );
   });
 }
 
 // MOBI / CBR Fallback Parsing & Cover Generation
 async function parseMobiOrCbr(filePath, id, destCoverPath, ext) {
   const cleanExt = ext.replace('.', '').toLowerCase();
-  const baseName = path.basename(filePath, ext);
+  const baseName = path.basename(filePath, path.extname(filePath));
 
   let title = baseName;
   let author = `${cleanExt.toUpperCase()} Document`;
@@ -171,6 +205,7 @@ async function parseMobiOrCbr(filePath, id, destCoverPath, ext) {
 }
 
 module.exports = {
+  findCoverHref,
   extractEpub,
   extractCbz,
   extractPdf,

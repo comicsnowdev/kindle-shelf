@@ -16,9 +16,9 @@ function isPathAllowed(currentSubdir, allowedFolders) {
   return false;
 }
 
-// Group books by base filename, preferring EPUB metadata and prioritizing Kindle formats
+// Group books by (parentDir, base filename), preferring EPUB metadata and prioritizing Kindle formats
 function groupBooks(books) {
-  const groups = {};
+  const groups = new Map();
   const sortedBooks = [...books].sort((a, b) => {
     if (a.fileExtension.toLowerCase() === '.epub') return -1;
     if (b.fileExtension.toLowerCase() === '.epub') return 1;
@@ -27,9 +27,11 @@ function groupBooks(books) {
 
   for (const book of sortedBooks) {
     const baseName = book.fileName.replace(/\.[^/.]+$/, '');
+    const key = `${book.parentDir || ''}\0${baseName}`;
     const bookDate = Number(book.scannedAt || book.mtime || 0);
-    if (!groups[baseName]) {
-      groups[baseName] = {
+    let group = groups.get(key);
+    if (!group) {
+      group = {
         title: book.title,
         author: book.author,
         coverPath: book.coverPath,
@@ -37,17 +39,18 @@ function groupBooks(books) {
         addedAt: bookDate,
         formats: []
       };
-    } else if (bookDate > groups[baseName].addedAt) {
-      groups[baseName].addedAt = bookDate;
+      groups.set(key, group);
+    } else if (bookDate > group.addedAt) {
+      group.addedAt = bookDate;
     }
-    groups[baseName].formats.push({
+    group.formats.push({
       id: book.id,
       fileExtension: book.fileExtension,
       fileSize: book.fileSize
     });
   }
 
-  return Object.values(groups).map((group) => {
+  return Array.from(groups.values()).map((group) => {
     group.formats.sort((a, b) => {
       const pa = FORMAT_PRIORITY[a.fileExtension.toLowerCase()] || 99;
       const pb = FORMAT_PRIORITY[b.fileExtension.toLowerCase()] || 99;

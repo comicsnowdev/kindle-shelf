@@ -4,7 +4,7 @@ const { escapeHtml } = require('../htmlUtils');
 // Generate an E-Ink styled SVG fallback cover
 async function generateFallbackCover(title, author, format, outputPath) {
   const cleanTitle = escapeHtml(title || 'Unknown Title');
-  const cleanAuthor = escapeHtml(author || 'Unknown Author');
+  const cleanAuthor = escapeHtml(String(author || 'Unknown Author').toUpperCase());
   const cleanFormat = escapeHtml((format || 'BOOK').toUpperCase());
 
   const words = cleanTitle.split(' ');
@@ -30,7 +30,7 @@ async function generateFallbackCover(title, author, format, outputPath) {
     <svg width="300" height="400" viewBox="0 0 300 400" xmlns="http://www.w3.org/2000/svg">
       <rect width="300" height="400" fill="#ffffff" stroke="#000000" stroke-width="8"/>
       <rect x="12" y="12" width="276" height="376" fill="none" stroke="#000000" stroke-width="1.5"/>
-      <text x="150" y="70" font-family="'Georgia', serif" font-size="14" font-weight="bold" fill="#000000" text-anchor="middle" letter-spacing="1.5">${cleanAuthor.toUpperCase()}</text>
+      <text x="150" y="70" font-family="'Georgia', serif" font-size="14" font-weight="bold" fill="#000000" text-anchor="middle" letter-spacing="1.5">${cleanAuthor}</text>
       <line x1="40" y1="95" x2="260" y2="95" stroke="#000000" stroke-width="1.5"/>
       ${textElements}
       <line x1="40" y1="315" x2="260" y2="315" stroke="#000000" stroke-width="1"/>

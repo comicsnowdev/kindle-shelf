@@ -64,7 +64,7 @@ test('Playwright Firefox E2E: user browse, sort/filter, search preservation, and
 
   try {
     const userRes = db.prepare('INSERT INTO users (username, pinHash, sessionVersion) VALUES (?, ?, 1)')
-      .run(`__e2e_user_${userPort}__`, hashSecret('123456'));
+      .run(`__e2e_user_${userPort}__`, await hashSecret('123456'));
     userId = userRes.lastInsertRowid;
     db.prepare('INSERT INTO user_permissions (userId, allowedFolder) VALUES (?, ?)').run(userId, testFolder);
 

@@ -1,27 +1,32 @@
 const express = require('express');
 const { dbAll, dbGet, dbRun } = require('../../db');
 const { renderAdminView } = require('../views/adminView');
-const { loadConfig, writeConfigAtomic, normalizeBaseUrl, ADMIN_PORT, ADMIN_HOST } = require('../config');
-const { MIN_PIN_LENGTH, isValidPin, getSecretKey, hashSecret } = require('../auth');
+const { loadConfig, writeConfigAtomic, normalizeBaseUrl, isValidBasePath, ADMIN_PORT, ADMIN_HOST } = require('../config');
+const { MIN_PIN_LENGTH, MIN_ADMIN_PASSWORD_LENGTH, isValidPin, isValidAdminPassword, getSecretKey, hashSecret } = require('../auth');
+const { applySecurityHeaders, asString, isLoopbackHost, isValidHostname } = require('../security');
+const { computeIntervalMs, MAX_SCAN_INTERVAL_MS } = require('../services/scanScheduler');
 const { createAdminAuth } = require('./adminAuth');
 
 function parseHostHeader(rawHost) {
-  const host = String(rawHost || '').trim();
+  const host = asString(rawHost).trim();
   if (!host) return { hostname: 'localhost', hasPort: true };
   if (host.startsWith('[')) {
     const match = host.match(/^(\[[^\]]+\])(?::(\d+))?$/);
-    if (match) return { hostname: match[1], hasPort: Boolean(match[2]) };
+    if (match && isValidHostname(match[1])) return { hostname: match[1], hasPort: Boolean(match[2]) };
+    return { hostname: 'localhost', hasPort: true };
   }
   const match = host.match(/^([^:]+)(?::(\d+))?$/);
-  if (match) return { hostname: match[1], hasPort: Boolean(match[2]) };
-  return { hostname: host, hasPort: false };
+  if (match && isValidHostname(match[1])) return { hostname: match[1], hasPort: Boolean(match[2]) };
+  return { hostname: 'localhost', hasPort: true };
 }
 
 function buildUserPortalUrl(req, userPort, basePath = '') {
-  const protocol = req.protocol || 'http';
-  const { hostname, hasPort } = parseHostHeader(req.get('host'));
+  const rawProto = asString(req && req.protocol, 'http').toLowerCase();
+  const protocol = rawProto === 'https' || rawProto === 'http' ? rawProto : 'http';
+  const { hostname, hasPort } = parseHostHeader(req && req.get ? req.get('host') : '');
   const normalizedBase = normalizeBaseUrl(basePath);
-  const portSuffix = hasPort ? `:${userPort}` : '';
+  const safePort = parseInt(userPort, 10) || 8080;
+  const portSuffix = hasPort ? `:${safePort}` : '';
   return `${protocol}://${hostname}${portSuffix}${normalizedBase}/browse`;
 }
 
@@ -40,6 +45,8 @@ function createAdminRouter({
   const cleanPrefix = prefix.replace(/\/+$/, '');
   const secret = secretKey || getSecretKey();
 
+  router.use(applySecurityHeaders);
+
   const {
     issueAdminSession,
     isAdminAuthEnabled,
@@ -54,8 +61,8 @@ function createAdminRouter({
   router.get('/', requireAdminAuth, async (req, res) => {
     try {
       const session = req.adminSession || issueAdminSession(req, res, { admin: !isAdminAuthEnabled() });
-      const error = req.query.err || null;
-      const success = req.query.success || null;
+      const error = asString(req.query.err, null) || null;
+      const success = asString(req.query.success, null) || null;
 
       const users = await dbAll('SELECT * FROM users ORDER BY username COLLATE NOCASE');
       const permissions = await dbAll(`
@@ -104,7 +111,8 @@ function createAdminRouter({
           adminHost: currentConfig.adminHost || ADMIN_HOST,
           basePath: currentConfig.basePath !== undefined ? currentConfig.basePath : (currentConfig.baseUrl || ''),
           libraries: currentConfig.libraries || [],
-          requireLogin: Boolean(currentConfig.requireLogin)
+          requireLogin: Boolean(currentConfig.requireLogin),
+          allowPdfDownloads: currentConfig.allowPdfDownloads !== false
         }
       });
 
@@ -125,14 +133,17 @@ function createAdminRouter({
   // Update Scan Schedule
   router.post('/scan/schedule', requireAdminAuth, requireCsrf, (req, res) => {
     try {
-      const value = parseInt(req.body.scanIntervalValue, 10);
-      const unit = (req.body.scanIntervalUnit || '').trim().toLowerCase();
+      const value = parseInt(asString(req.body && req.body.scanIntervalValue), 10);
+      const unit = asString(req.body && req.body.scanIntervalUnit).trim().toLowerCase();
 
       if (isNaN(value) || value < 0) {
         return res.redirect(`${cleanPrefix}/?err=Invalid interval value.`);
       }
       if (value > 0 && !['hours', 'days', 'weeks'].includes(unit)) {
         return res.redirect(`${cleanPrefix}/?err=Invalid interval unit.`);
+      }
+      if (value > 0 && computeIntervalMs(value, unit) > MAX_SCAN_INTERVAL_MS) {
+        return res.redirect(`${cleanPrefix}/?err=Interval exceeds maximum of 1 year.`);
       }
 
       const currentConfig = loadConfig(configPath);
@@ -152,18 +163,18 @@ function createAdminRouter({
   });
 
   // Save Full Server & Library Settings
-  router.post('/settings', requireAdminAuth, requireCsrf, (req, res) => {
+  router.post('/settings', requireAdminAuth, requireCsrf, async (req, res) => {
     try {
-      const nextName = String(req.body.libraryName || '').trim();
-      const nextPort = parseInt(req.body.port, 10);
-      const nextAdminPort = parseInt(req.body.adminPort, 10);
-      const nextAdminHost = String(req.body.adminHost || '').trim() || ADMIN_HOST;
-      const nextBasePath = normalizeBaseUrl(req.body.basePath || '');
-      const nextScanVal = parseInt(req.body.scanIntervalValue, 10);
-      const nextScanUnit = String(req.body.scanIntervalUnit || 'hours').trim().toLowerCase();
+      const nextName = asString(req.body && req.body.libraryName).trim();
+      const nextPort = parseInt(asString(req.body && req.body.port), 10);
+      const nextAdminPort = parseInt(asString(req.body && req.body.adminPort), 10);
+      const nextAdminHost = asString(req.body && req.body.adminHost).trim() || ADMIN_HOST;
+      const rawBasePath = asString(req.body && req.body.basePath);
+      const nextScanVal = parseInt(asString(req.body && req.body.scanIntervalValue), 10);
+      const nextScanUnit = asString(req.body && req.body.scanIntervalUnit, 'hours').trim().toLowerCase();
       const nextRequireLogin = req.body.requireLogin === '1' || req.body.requireLogin === 'true';
       const nextAllowPdfDownloads = req.body.allowPdfDownloads === '1' || req.body.allowPdfDownloads === 'true';
-      const nextLibraries = String(req.body.libraries || '')
+      const nextLibraries = asString(req.body && req.body.libraries)
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter(Boolean);
@@ -178,21 +189,37 @@ function createAdminRouter({
       if (nextPort === nextAdminPort) {
         return res.redirect(`${cleanPrefix}/?err=User port and Admin port cannot be the same.`);
       }
+      if (!isValidBasePath(rawBasePath)) {
+        return res.redirect(`${cleanPrefix}/?err=${encodeURIComponent('Invalid basePath format.')}`);
+      }
       if (isNaN(nextScanVal) || nextScanVal < 0 || !['hours', 'days', 'weeks'].includes(nextScanUnit)) {
         return res.redirect(`${cleanPrefix}/?err=Invalid scan interval settings.`);
+      }
+      if (nextScanVal > 0 && computeIntervalMs(nextScanVal, nextScanUnit) > MAX_SCAN_INTERVAL_MS) {
+        return res.redirect(`${cleanPrefix}/?err=${encodeURIComponent('Scan interval exceeds maximum of 1 year.')}`);
       }
       if (nextLibraries.length === 0) {
         return res.redirect(`${cleanPrefix}/?err=At least one library directory is required.`);
       }
 
+      const newAdminPassword = asString(req.body && req.body.adminPassword);
+      if (newAdminPassword && !isValidAdminPassword(newAdminPassword)) {
+        return res.redirect(`${cleanPrefix}/?err=${encodeURIComponent(`Admin password must be at least ${MIN_ADMIN_PASSWORD_LENGTH} characters and not trivial.`)}`);
+      }
+
       const currentConfig = loadConfig(configPath);
+      const hasAdminAuth = Boolean(process.env.ADMIN_PASSWORD || newAdminPassword || currentConfig.adminPasswordHash);
+      if (!isLoopbackHost(nextAdminHost) && !hasAdminAuth) {
+        return res.redirect(`${cleanPrefix}/?err=${encodeURIComponent('An admin password must be set before binding adminHost to a non-loopback address.')}`);
+      }
+
       const updatedConfig = {
         ...currentConfig,
         libraryName: nextName,
         port: nextPort,
         adminPort: nextAdminPort,
         adminHost: nextAdminHost,
-        basePath: nextBasePath,
+        basePath: normalizeBaseUrl(rawBasePath),
         scanIntervalValue: nextScanVal,
         scanIntervalUnit: nextScanUnit,
         libraries: nextLibraries,
@@ -201,12 +228,15 @@ function createAdminRouter({
       };
       delete updatedConfig.baseUrl;
 
-      const newAdminPassword = String(req.body.adminPassword || '');
       if (newAdminPassword) {
-        updatedConfig.adminPasswordHash = hashSecret(newAdminPassword);
+        updatedConfig.adminPasswordHash = await hashSecret(newAdminPassword);
+        updatedConfig.adminSessionVersion = (currentConfig.adminSessionVersion || 1) + 1;
       }
 
       writeConfigAtomic(configPath, updatedConfig);
+      if (newAdminPassword) {
+        issueAdminSession(req, res, { admin: true });
+      }
       setupScanScheduler();
       res.redirect(`${cleanPrefix}/?success=${encodeURIComponent('Settings saved successfully!')}`);
     } catch (err) {
@@ -218,10 +248,10 @@ function createAdminRouter({
   // Add User (Single-port with PIN)
   router.post('/user/add', requireAdminAuth, requireCsrf, async (req, res) => {
     try {
-      const username = (req.body.username || '').trim();
-      const pin = String(req.body.pin || '');
-      const portRaw = req.body.port;
-      const port = portRaw !== undefined && String(portRaw).trim() !== '' ? parseInt(portRaw, 10) : null;
+      const username = asString(req.body && req.body.username).trim();
+      const pin = asString(req.body && req.body.pin);
+      const portRaw = asString(req.body && req.body.port).trim();
+      const port = portRaw !== '' ? parseInt(portRaw, 10) : null;
 
       if (!username || !isValidPin(pin)) {
         return res.redirect(`${cleanPrefix}/?err=${encodeURIComponent(`Username and a PIN of at least ${MIN_PIN_LENGTH} characters are required.`)}`);
@@ -232,10 +262,10 @@ function createAdminRouter({
 
       const existingName = await dbGet('SELECT id FROM users WHERE username = ?', [username]);
       if (existingName) {
-        return res.redirect(`${cleanPrefix}/?err=Username "${username}" already exists.`);
+        return res.redirect(`${cleanPrefix}/?err=${encodeURIComponent(`Username "${username}" already exists.`)}`);
       }
 
-      const pinHash = hashSecret(pin);
+      const pinHash = await hashSecret(pin);
       await dbRun(
         'INSERT INTO users (username, port, pinHash, sessionVersion) VALUES (?, ?, ?, 1)',
         [username, port, pinHash]
@@ -250,8 +280,8 @@ function createAdminRouter({
   // Update User PIN (increments sessionVersion to invalidate old sessions)
   router.post('/user/pin/:id', requireAdminAuth, requireCsrf, async (req, res) => {
     try {
-      const userId = parseInt(req.params.id, 10);
-      const pin = String(req.body.pin || '');
+      const userId = parseInt(asString(req.params.id), 10);
+      const pin = asString(req.body && req.body.pin);
       if (!isValidPin(pin)) {
         return res.redirect(`${cleanPrefix}/?err=${encodeURIComponent(`PIN must be at least ${MIN_PIN_LENGTH} characters.`)}`);
       }
@@ -259,7 +289,7 @@ function createAdminRouter({
       const user = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
       if (!user) return res.redirect(`${cleanPrefix}/?err=User not found.`);
 
-      const pinHash = hashSecret(pin);
+      const pinHash = await hashSecret(pin);
       await dbRun(
         'UPDATE users SET pinHash = ?, sessionVersion = COALESCE(sessionVersion, 1) + 1 WHERE id = ?',
         [pinHash, userId]
@@ -274,7 +304,7 @@ function createAdminRouter({
   // Delete User
   router.post('/user/delete/:id', requireAdminAuth, requireCsrf, async (req, res) => {
     try {
-      const userId = parseInt(req.params.id, 10);
+      const userId = parseInt(asString(req.params.id), 10);
       const user = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
       if (!user) {
         return res.redirect(`${cleanPrefix}/?err=User not found.`);
@@ -290,8 +320,9 @@ function createAdminRouter({
   // Grant Folder Permission
   router.post('/permission/add', requireAdminAuth, requireCsrf, async (req, res) => {
     try {
-      const userId = parseInt(req.body.userId, 10);
-      const folder = req.body.folder === '/' ? '' : req.body.folder;
+      const userId = parseInt(asString(req.body && req.body.userId), 10);
+      const rawFolder = asString(req.body && req.body.folder);
+      const folder = rawFolder === '/' ? '' : rawFolder;
 
       const user = await dbGet('SELECT username FROM users WHERE id = ?', [userId]);
       if (!user) {
@@ -317,7 +348,7 @@ function createAdminRouter({
   // Revoke Folder Permission
   router.post('/permission/delete/:id', requireAdminAuth, requireCsrf, async (req, res) => {
     try {
-      const permId = parseInt(req.params.id, 10);
+      const permId = parseInt(asString(req.params.id), 10);
       const perm = await dbGet('SELECT id FROM user_permissions WHERE id = ?', [permId]);
       if (!perm) {
         return res.redirect(`${cleanPrefix}/?err=Permission record not found.`);
@@ -334,5 +365,6 @@ function createAdminRouter({
 }
 
 module.exports = {
-  createAdminRouter
+  createAdminRouter,
+  buildUserPortalUrl
 };

@@ -1,8 +1,9 @@
 const express = require('express');
 const path = require('path');
-const { initDb } = require('./db');
+const { initDb, closeDb } = require('./db');
 const { scanLibrary, getIsScanning } = require('./scanner');
 const { getRuntimeConfig, loadConfig, writeConfigAtomic } = require('./src/config');
+const { applySecurityHeaders, isLoopbackHost } = require('./src/security');
 const { createListenerManager } = require('./src/services/listenerManager');
 const { createScanScheduler } = require('./src/services/scanScheduler');
 const { isPathAllowed, groupBooks } = require('./src/services/libraryService');
@@ -15,14 +16,17 @@ const {
   adminHost,
   defaultUserPort,
   libraryName,
-  prefix
+  prefix,
+  trustProxy
 } = getRuntimeConfig();
 
 const publicDir = path.join(__dirname, 'public');
 
-// 1. User Server Application (single-port e.g. 8080, with trust proxy = 1)
+// 1. User Server Application (single-port e.g. 8080, opt-in trust proxy)
 const userApp = express();
-userApp.set('trust proxy', 1);
+userApp.disable('x-powered-by');
+if (trustProxy) userApp.set('trust proxy', trustProxy);
+userApp.use(applySecurityHeaders);
 userApp.use(prefix || '/', express.static(publicDir));
 userApp.use(prefix || '/', createUserRouter({
   prefix,
@@ -45,7 +49,9 @@ const {
 
 // 3. Admin Server Application (port 7979, bound to adminHost e.g. 127.0.0.1)
 const adminApp = express();
-adminApp.set('trust proxy', 1);
+adminApp.disable('x-powered-by');
+if (trustProxy) adminApp.set('trust proxy', trustProxy);
+adminApp.use(applySecurityHeaders);
 adminApp.use(express.urlencoded({ extended: true }));
 adminApp.use(express.json());
 adminApp.use(prefix || '/', express.static(publicDir));
@@ -59,6 +65,30 @@ adminApp.use(prefix || '/', createAdminRouter({
   getIsScanning,
   setupScanScheduler
 }));
+
+function validateAdminBindSecurity(targetHost, targetConfigPath) {
+  if (isLoopbackHost(targetHost)) return;
+  const cfg = loadConfig(targetConfigPath);
+  const hasAuth = Boolean(process.env.ADMIN_PASSWORD || cfg.adminPasswordHash);
+  if (!hasAuth) {
+    throw new Error(
+      `Refusing to bind Admin Console to non-loopback host "${targetHost}" without ADMIN_PASSWORD or adminPasswordHash configured.`
+    );
+  }
+}
+
+function resolveSafeAdminHost(targetHost, targetConfigPath) {
+  if (isLoopbackHost(targetHost)) return targetHost;
+  const cfg = loadConfig(targetConfigPath);
+  const hasAuth = Boolean(process.env.ADMIN_PASSWORD || cfg.adminPasswordHash);
+  if (!hasAuth) {
+    console.warn(
+      `[security] No ADMIN_PASSWORD or adminPasswordHash configured; binding Admin Console to 127.0.0.1 instead of "${targetHost}".`
+    );
+    return '127.0.0.1';
+  }
+  return targetHost;
+}
 
 // 4. App Boot Sequence
 async function startServer() {
@@ -74,6 +104,7 @@ async function startServer() {
     });
     adminServer.on('error', (err) => {
       console.error(`Admin server error on ${adminHost}:${adminPort}:`, err.message);
+      closeDb();
       process.exit(1);
     });
 
@@ -89,8 +120,14 @@ async function startServer() {
       console.log(`Received ${signal}, shutting down gracefully...`);
       stopScanScheduler();
       stopAllListeners();
-      adminServer.close(() => process.exit(0));
-      setTimeout(() => process.exit(0), 5000).unref();
+      adminServer.close(() => {
+        closeDb();
+        process.exit(0);
+      });
+      setTimeout(() => {
+        closeDb();
+        process.exit(0);
+      }, 5000).unref();
     };
     process.on('SIGTERM', () => shutdown('SIGTERM'));
     process.on('SIGINT', () => shutdown('SIGINT'));
@@ -99,6 +136,7 @@ async function startServer() {
     });
   } catch (err) {
     console.error('Failed to start Kindle Shelf system:', err);
+    closeDb();
     process.exit(1);
   }
 }
@@ -110,6 +148,7 @@ if (require.main === module) {
 module.exports = {
   adminApp,
   userApp,
+  validateAdminBindSecurity,
   isPathAllowed,
   groupBooks,
   startUserListener,

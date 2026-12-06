@@ -46,6 +46,7 @@ function normalizeType(rawType) {
 }
 
 function normalizePage(rawPage) {
+  if (typeof rawPage !== 'string' && typeof rawPage !== 'number') return 1;
   const parsed = parseInt(rawPage, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
 }
@@ -81,16 +82,25 @@ function buildQueryParams({ query, sort, type, page }) {
   return params.length > 0 ? `?${params.join('&')}` : '';
 }
 
+function encodePathSegments(subdir) {
+  return String(subdir)
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
 function buildBrowseUrl({ baseUrl = '', subdir = '', sort = 'name', type = 'all', page = 1 }) {
-  const cleanBase = baseUrl.replace(/\/+$/, '');
-  const pathPart = subdir
-    ? `${cleanBase}/browse/${encodeURIComponent(subdir)}`
+  const cleanBase = typeof baseUrl === 'string' ? baseUrl.replace(/\/+$/, '') : '';
+  const encodedSubdir = typeof subdir === 'string' ? encodePathSegments(subdir) : '';
+  const pathPart = encodedSubdir
+    ? `${cleanBase}/browse/${encodedSubdir}`
     : `${cleanBase}/`;
   return `${pathPart}${buildQueryParams({ sort, type, page })}`;
 }
 
 function buildSearchUrl({ baseUrl = '', query = '', sort = 'name', type = 'all', page = 1 }) {
-  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const cleanBase = typeof baseUrl === 'string' ? baseUrl.replace(/\/+$/, '') : '';
   return `${cleanBase}/search${buildQueryParams({ query, sort, type, page })}`;
 }
 

@@ -5,28 +5,69 @@ const { DATA_DIR } = require('../db');
 
 const DEFAULT_SECRET_PATH = path.join(DATA_DIR, 'secret.key');
 const USER_SESSION_COOKIE = 'ks_sess';
+const USER_LOGIN_CSRF_COOKIE = 'ks_login_csrf';
 const ADMIN_SESSION_COOKIE = 'ks_admin_sess';
 const DOWNLOAD_SIG_TTL_MS = 5 * 60 * 1000;
 const MIN_PIN_LENGTH = 6;
+const MIN_ADMIN_PASSWORD_LENGTH = 8;
+const MAX_SECRET_LENGTH = 128;
 
-function isValidPin(pin) {
-  return typeof pin === 'string' && pin.trim().length >= MIN_PIN_LENGTH;
+const TOKEN_TYPES = {
+  USER_SESS: 'user_sess',
+  ADMIN_SESS: 'admin_sess',
+  DL_SIG: 'dl_sig',
+  LOGIN_CSRF: 'login_csrf'
+};
+
+// Precomputed dummy hash placeholder (computed lazily if needed, or static salt:hash)
+let dummyHashPromise = null;
+function getDummySecretHash() {
+  if (!dummyHashPromise) {
+    dummyHashPromise = hashSecret('kindle-shelf-dummy-timing-guard');
+  }
+  return dummyHashPromise;
 }
 
-function hashSecret(secret) {
+function isValidPin(pin) {
+  if (typeof pin !== 'string') return false;
+  if (pin.length > MAX_SECRET_LENGTH) return false;
+  return pin.trim().length >= MIN_PIN_LENGTH;
+}
+
+function isValidAdminPassword(password) {
+  if (typeof password !== 'string') return false;
+  if (password.length > MAX_SECRET_LENGTH) return false;
+  const trimmed = password.trim();
+  if (trimmed.length < MIN_ADMIN_PASSWORD_LENGTH) return false;
+  if (/^(.)\1+$/.test(trimmed)) return false;
+  return true;
+}
+
+function scryptAsync(secret, salt, keylen) {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(secret, salt, keylen, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(derivedKey);
+    });
+  });
+}
+
+async function hashSecret(secret) {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(String(secret), salt, 64).toString('hex');
+  const derived = (await scryptAsync(String(secret), salt, 64)).toString('hex');
   return `${salt}:${derived}`;
 }
 
-function verifySecret(secret, storedHash) {
+async function verifySecret(secret, storedHash) {
+  if (typeof secret !== 'string' || secret.length > 1024) return false;
   if (!storedHash || typeof storedHash !== 'string') return false;
   const parts = storedHash.split(':');
   if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
   try {
     const [salt, expectedHex] = parts;
     const expectedBuf = Buffer.from(expectedHex, 'hex');
-    const actualBuf = crypto.scryptSync(String(secret), salt, expectedBuf.length);
+    if (expectedBuf.length === 0) return false;
+    const actualBuf = await scryptAsync(secret, salt, expectedBuf.length);
     if (actualBuf.length !== expectedBuf.length) return false;
     return crypto.timingSafeEqual(actualBuf, expectedBuf);
   } catch {
@@ -57,7 +98,7 @@ function signToken(payload, secret) {
   return `${encoded}.${sig}`;
 }
 
-function verifyToken(token, secret) {
+function verifyToken(token, secret, expectedType = null) {
   if (!token || typeof token !== 'string') return null;
   const dotIdx = token.indexOf('.');
   if (dotIdx <= 0) return null;
@@ -74,7 +115,9 @@ function verifyToken(token, secret) {
 
   try {
     const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
-    if (payload && typeof payload.exp === 'number' && Date.now() > payload.exp) {
+    if (!payload || typeof payload !== 'object') return null;
+    if (expectedType && payload.typ !== expectedType) return null;
+    if (typeof payload.exp === 'number' && Date.now() > payload.exp) {
       return null;
     }
     return payload;
@@ -150,6 +193,7 @@ function clearSessionCookie(req, res, name, { path: cookiePath = '/' } = {}) {
 
 function createDownloadSig(bookId, uid, ver, secret, ttlMs = DOWNLOAD_SIG_TTL_MS) {
   return signToken({
+    typ: TOKEN_TYPES.DL_SIG,
     id: String(bookId),
     uid,
     ver: ver || 1,
@@ -158,12 +202,17 @@ function createDownloadSig(bookId, uid, ver, secret, ttlMs = DOWNLOAD_SIG_TTL_MS
 }
 
 function verifyDownloadSig(sig, bookId, secret) {
-  const payload = verifyToken(sig, secret);
+  const payload = verifyToken(sig, secret, TOKEN_TYPES.DL_SIG);
   if (!payload || payload.id !== String(bookId)) return null;
   return payload;
 }
 
-function createRateLimiter({ maxAttempts = 5, windowMs = 15 * 60 * 1000 } = {}) {
+function createRateLimiter({
+  maxAttempts = 5,
+  windowMs = 15 * 60 * 1000,
+  maxKeys = 10000,
+  sweepIntervalMs = 5 * 60 * 1000
+} = {}) {
   const attempts = new Map();
 
   function prune(key, now) {
@@ -179,6 +228,24 @@ function createRateLimiter({ maxAttempts = 5, windowMs = 15 * 60 * 1000 } = {}) 
     return recent;
   }
 
+  function sweep(now = Date.now()) {
+    const cutoff = now - windowMs;
+    for (const [key, list] of attempts.entries()) {
+      const recent = list.filter((ts) => ts > cutoff);
+      if (recent.length === 0) {
+        attempts.delete(key);
+      } else if (recent.length !== list.length) {
+        attempts.set(key, recent);
+      }
+    }
+  }
+
+  let sweepTimer = null;
+  if (sweepIntervalMs > 0) {
+    sweepTimer = setInterval(() => sweep(Date.now()), sweepIntervalMs);
+    sweepTimer.unref();
+  }
+
   return {
     isBlocked(key, now = Date.now()) {
       const recent = prune(key, now);
@@ -191,11 +258,30 @@ function createRateLimiter({ maxAttempts = 5, windowMs = 15 * 60 * 1000 } = {}) 
     },
     recordFailure(key, now = Date.now()) {
       const recent = prune(key, now);
+      if (!attempts.has(key) && attempts.size >= maxKeys) {
+        sweep(now);
+        while (attempts.size >= maxKeys) {
+          const oldestKey = attempts.keys().next().value;
+          attempts.delete(oldestKey);
+        }
+      }
       recent.push(now);
+      attempts.delete(key);
       attempts.set(key, recent);
     },
     reset(key) {
       attempts.delete(key);
+    },
+    sweep,
+    size() {
+      return attempts.size;
+    },
+    dispose() {
+      if (sweepTimer) {
+        clearInterval(sweepTimer);
+        sweepTimer = null;
+      }
+      attempts.clear();
     }
   };
 }
@@ -204,7 +290,7 @@ function validateOriginHost(req) {
   const host = req && req.headers ? req.headers.host : '';
   if (!host) return false;
   const origin = req.headers.origin;
-  if (origin) {
+  if (origin && origin !== 'null') {
     try {
       return new URL(origin).host === host;
     } catch {
@@ -232,10 +318,15 @@ function timingSafeEqualStr(a, b) {
 
 module.exports = {
   USER_SESSION_COOKIE,
+  USER_LOGIN_CSRF_COOKIE,
   ADMIN_SESSION_COOKIE,
   DOWNLOAD_SIG_TTL_MS,
   MIN_PIN_LENGTH,
+  MIN_ADMIN_PASSWORD_LENGTH,
+  TOKEN_TYPES,
+  getDummySecretHash,
   isValidPin,
+  isValidAdminPassword,
   hashSecret,
   verifySecret,
   getSecretKey,

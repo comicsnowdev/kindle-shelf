@@ -42,12 +42,12 @@ function renderAdminView(options) {
 
   const userRows = users.map((u) => {
     const pinStatus = u.pinHash ? '<span class="badge-default">PIN Set</span>' : '<span style="color:#94a3b8;">No PIN</span>';
-    const pinForm = `<form action="${cleanBaseUrl}/user/pin/${u.id}" method="POST" style="display:inline-flex; gap:6px; align-items:center; margin-right:6px;">
+    const pinForm = `<form action="${escapeHtml(`${cleanBaseUrl}/user/pin/${u.id}`)}" method="POST" style="display:inline-flex; gap:6px; align-items:center; margin-right:6px;">
         ${csrfInput}
         <input type="password" name="pin" placeholder="New PIN (6+)" minlength="6" required style="width:110px; padding:4px 8px; font-size:12px;">
         <button type="submit" class="btn btn-secondary btn-sm">Set PIN</button>
       </form>`;
-    const deleteBtn = `<form action="${cleanBaseUrl}/user/delete/${u.id}" method="POST" style="display:inline;" onsubmit="return confirm('Delete this user and all their folder permissions?')">
+    const deleteBtn = `<form action="${escapeHtml(`${cleanBaseUrl}/user/delete/${u.id}`)}" method="POST" style="display:inline;">
         ${csrfInput}
         <button type="submit" class="btn btn-danger btn-sm">Delete</button>
       </form>`;
@@ -62,7 +62,7 @@ function renderAdminView(options) {
 
   const permissionRows = permissions.map((p) => {
     const folderLabel = p.allowedFolder === '' ? 'Entire Library Root (/)' : `📁 ${p.allowedFolder}`;
-    const deleteBtn = `<form action="${cleanBaseUrl}/permission/delete/${p.id}" method="POST" style="display:inline;">
+    const deleteBtn = `<form action="${escapeHtml(`${cleanBaseUrl}/permission/delete/${p.id}`)}" method="POST" style="display:inline;">
            ${csrfInput}
            <button type="submit" class="btn btn-danger btn-sm">Revoke</button>
          </form>`;
@@ -76,7 +76,7 @@ function renderAdminView(options) {
   }).join('');
 
   const logoutHtml = adminAuthEnabled
-    ? `<form action="${cleanBaseUrl}/logout" method="POST" style="display:inline;">
+    ? `<form action="${escapeHtml(`${cleanBaseUrl}/logout`)}" method="POST" style="display:inline;">
          ${csrfInput}
          <button type="submit" class="btn btn-danger btn-sm">Logout</button>
        </form>`
@@ -105,7 +105,7 @@ function renderAdminView(options) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin Panel - ${escapeHtml(libraryName)}</title>
-  <link rel="stylesheet" href="${cleanBaseUrl}/styles/admin.css">
+  <link rel="stylesheet" href="${escapeHtml(`${cleanBaseUrl}/styles/admin.css`)}">
 </head>
 <body>
   <div class="admin-header">
@@ -114,7 +114,7 @@ function renderAdminView(options) {
     </div>
     <div>
       <a href="https://ko-fi.com/comicsnow" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="display:inline-flex; align-items:center; gap:6px; margin-right:10px; background:#FF5E5B; border-color:#FF5E5B; color:#fff;"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.881 8.948c-.773-4.085-4.859-4.593-4.859-4.593H.723c-.604 0-.679.798-.679.798s-.082 7.324-.022 11.822c.164 2.424 2.586 2.672 2.586 2.672s8.267-.023 11.966-.049c2.438-.426 2.683-2.566 2.658-3.734 4.352.24 7.422-2.831 6.649-6.916zm-11.062 3.511c-1.246 1.453-4.011 3.976-4.011 3.976s-.121.119-.31.023c-.076-.057-.108-.09-.108-.09-.443-.441-3.368-3.049-4.034-3.954-.709-.965-1.041-2.7-.091-3.71.951-1.01 3.005-1.086 4.363.407 0 0 1.565-1.782 3.468-.963 1.904.82 1.832 3.011.723 4.311zm6.173.478c-.928.116-1.682.028-1.682.028V7.284h1.77s1.971.551 1.971 2.638c0 1.913-.985 2.667-2.059 3.015z"/></svg>Support on Ko-fi</a>
-      <a href="${escapeHtml(portalUrl)}" target="_blank" class="btn btn-secondary btn-sm" style="display:inline-block; margin-right:10px;">🏠 User Portal (Port ${escapeHtml(userPort)})</a>
+      <a href="${escapeHtml(portalUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="display:inline-block; margin-right:10px;">🏠 User Portal (Port ${escapeHtml(userPort)})</a>
       ${logoutHtml}
     </div>
   </div>
@@ -131,7 +131,7 @@ function renderAdminView(options) {
       </div>
       <p style="margin-top:0; color:#94a3b8; font-size:14px;">The background scanner indexes book files, extracts metadata and builds the e-ink grayscale covers automatically. Rescans automatically clean up old missing files.</p>
       <div>
-        <form action="${cleanBaseUrl}/scan" method="POST" style="display:inline;">
+        <form action="${escapeHtml(`${cleanBaseUrl}/scan`)}" method="POST" style="display:inline;">
           ${csrfInput}
           <button type="submit" class="btn btn-primary" ${isScanning ? 'disabled style="opacity:0.5; cursor:not-allowed;"' : ''}>
             ${isScanning ? 'Scanning Library...' : '🔄 Run Background Scan Now'}
@@ -141,7 +141,7 @@ function renderAdminView(options) {
 
       <div style="margin-top: 20px; border-top: 1px solid rgba(139, 92, 246, 0.15); padding-top: 20px;">
         <h4 style="margin: 0 0 10px 0; color: #c084fc; font-size: 15px;">⏰ Auto-Scan Schedule</h4>
-        <form action="${cleanBaseUrl}/scan/schedule" method="POST" style="display: flex; flex-wrap: wrap; gap: 15px; align-items: flex-end;">
+        <form action="${escapeHtml(`${cleanBaseUrl}/scan/schedule`)}" method="POST" style="display: flex; flex-wrap: wrap; gap: 15px; align-items: flex-end;">
           ${csrfInput}
           <div style="flex: 1; min-width: 150px;">
             <label for="scanIntervalValue" style="margin-bottom: 6px;">Interval Value (0 to disable)</label>
@@ -205,7 +205,7 @@ function renderAdminView(options) {
       <div>
         <div class="card">
           <div class="card-title">➕ Add User Account</div>
-          <form action="${cleanBaseUrl}/user/add" method="POST">
+          <form action="${escapeHtml(`${cleanBaseUrl}/user/add`)}" method="POST">
             ${csrfInput}
             <div class="form-group">
               <label for="username">Username</label>
@@ -222,7 +222,7 @@ function renderAdminView(options) {
 
         <div class="card">
           <div class="card-title">🔑 Grant Folder Permission</div>
-          <form action="${cleanBaseUrl}/permission/add" method="POST">
+          <form action="${escapeHtml(`${cleanBaseUrl}/permission/add`)}" method="POST">
             ${csrfInput}
             <div class="form-group">
               <label for="userId">Select User</label>

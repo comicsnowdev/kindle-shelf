@@ -11,7 +11,7 @@ const DEVICE_LABELS = {
 function renderSearchBox({ baseUrl = '', query = '', sort = 'name', type = 'all' }) {
   return `
     <div class="search-box">
-      <form action="${baseUrl}/search" method="GET">
+      <form action="${escapeHtml(`${baseUrl}/search`)}" method="GET">
         <input type="text" name="q" placeholder="Search books, authors..." value="${escapeHtml(query)}" class="search-input" required autocomplete="off">
         ${renderHiddenFilterInputs({ sort, type })}
         <input type="submit" class="search-btn" value="Search">
@@ -63,13 +63,14 @@ function renderFormatButtons(formats, cleanBaseUrl, signDownload = null, device 
     const formatBadge = format.fileExtension.replace('.', '').toUpperCase();
     if (isFormatSupportedForDevice(format.fileExtension, device, { allowPdfDownloads })) {
       const sig = typeof signDownload === 'function' ? signDownload(format.id) : '';
+      const encodedId = encodeURIComponent(String(format.id));
       const dlHref = sig
-        ? `${cleanBaseUrl}/download/${format.id}?sig=${encodeURIComponent(sig)}`
-        : `${cleanBaseUrl}/download/${format.id}`;
+        ? `${cleanBaseUrl}/download/${encodedId}?sig=${encodeURIComponent(sig)}`
+        : `${cleanBaseUrl}/download/${encodedId}`;
       html += `
             <div style="margin-top: 8px; border-top: 1px solid #000; padding-top: 4px;">
               <p style="font-family:sans-serif; font-size:11px; font-weight:bold; margin-bottom:4px;">${escapeHtml(formatBadge)} • ${escapeHtml(formatBytes(format.fileSize))}</p>
-              <a href="${dlHref}" class="download-btn">📥 Download</a>
+              <a href="${escapeHtml(dlHref)}" class="download-btn">📥 Download</a>
             </div>
           `;
     } else {
@@ -93,7 +94,7 @@ function renderBookCard(book, cleanBaseUrl, { showLocation = false, signDownload
   return `
         <div class="book-card">
           <div class="book-cover-container">
-            <img src="${cleanBaseUrl}${book.coverPath}" alt="Cover of ${escapeHtml(book.title)}" class="book-cover" loading="lazy">
+            <img src="${escapeHtml(`${cleanBaseUrl}${book.coverPath}`)}" alt="Cover of ${escapeHtml(book.title)}" class="book-cover" loading="lazy">
           </div>
           <div class="book-info">
             <h3 class="book-title">${escapeHtml(book.title)}</h3>

@@ -20,13 +20,13 @@ const {
   validateOriginHost
 } = require('../src/auth');
 
-test('src/auth.js: hashSecret and verifySecret use scrypt and timingSafeEqual', () => {
-  const hash = hashSecret('1234');
+test('src/auth.js: hashSecret and verifySecret use scrypt and timingSafeEqual', async () => {
+  const hash = await hashSecret('1234');
   assert.ok(hash.includes(':'));
-  assert.strictEqual(verifySecret('1234', hash), true);
-  assert.strictEqual(verifySecret('wrong', hash), false);
-  assert.strictEqual(verifySecret('1234', null), false);
-  assert.strictEqual(verifySecret('1234', 'malformed'), false);
+  assert.strictEqual(await verifySecret('1234', hash), true);
+  assert.strictEqual(await verifySecret('wrong', hash), false);
+  assert.strictEqual(await verifySecret('1234', null), false);
+  assert.strictEqual(await verifySecret('1234', 'malformed'), false);
 });
 
 test('src/auth.js: getSecretKey auto-generates 0600 key and reuses it', () => {

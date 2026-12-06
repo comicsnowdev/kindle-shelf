@@ -18,9 +18,15 @@ let isScanning = false;
 // Scan a single file and upsert it into database
 async function scanFile(filePath, libraryRoot) {
   const ext = path.extname(filePath).toLowerCase();
-  if (!SUPPORTED_EXTS.includes(ext)) return;
+  if (!SUPPORTED_EXTS.includes(ext)) return false;
 
-  const stats = fs.statSync(filePath);
+  let stats;
+  try {
+    stats = fs.statSync(filePath);
+  } catch (statErr) {
+    console.warn(`Cannot stat file ${filePath}: ${statErr.message}`);
+    return false;
+  }
   const mtime = stats.mtimeMs;
   const fileSize = stats.size;
   const fileName = path.basename(filePath);
@@ -33,7 +39,7 @@ async function scanFile(filePath, libraryRoot) {
   const destCoverPath = path.join(THUMB_DIR, `${id}.jpg`);
 
   if (existing && existing.mtime === mtime && fs.existsSync(destCoverPath)) {
-    return;
+    return true;
   }
 
   console.log(`Scanning: ${relativePath}`);
@@ -74,6 +80,7 @@ async function scanFile(filePath, libraryRoot) {
     mtime,
     Date.now()
   ]);
+  return true;
 }
 
 // Recursively traverse directory without blocking the event loop or following symlinks
@@ -111,7 +118,11 @@ async function cleanupOrphanedBooks(activeIds, scannedLibs) {
       await dbRun('DELETE FROM books WHERE id = ?', [book.id]);
       const coverImg = path.join(THUMB_DIR, `${book.id}.jpg`);
       if (fs.existsSync(coverImg)) {
-        fs.unlinkSync(coverImg);
+        try {
+          fs.unlinkSync(coverImg);
+        } catch (unlinkErr) {
+          console.warn(`Could not remove orphaned thumbnail ${coverImg}: ${unlinkErr.message}`);
+        }
       }
       removed++;
     }
@@ -137,7 +148,9 @@ async function scanLibrary() {
     const activeIds = new Set();
     const scannedLibs = [];
 
-    for (const libPath of libraries) {
+    for (const rawLibPath of libraries) {
+      if (typeof rawLibPath !== 'string' || !rawLibPath.trim()) continue;
+      const libPath = path.resolve(rawLibPath.trim());
       if (!fs.existsSync(libPath)) {
         console.warn(`Library path does not exist, skipping: ${libPath}`);
         continue;
@@ -146,12 +159,14 @@ async function scanLibrary() {
       console.log(`Scanning Library path: ${libPath}`);
       const files = await getFilesRecursive(libPath);
       console.log(`Found ${files.length} physical files. Processing...`);
-      scannedLibs.push(path.resolve(libPath));
+      scannedLibs.push(libPath);
 
       for (const filePath of files) {
-        await scanFile(filePath, libPath);
-        const id = crypto.createHash('md5').update(filePath).digest('hex');
-        activeIds.add(id);
+        const scanned = await scanFile(filePath, libPath);
+        if (scanned) {
+          const id = crypto.createHash('md5').update(filePath).digest('hex');
+          activeIds.add(id);
+        }
       }
     }
 

@@ -44,10 +44,10 @@ test('renderFolderView preserves sort and type across pagination, subfolders, br
   });
 
   // Pagination links preserve sort and type (page 1 omits redundant p=1)
-  assert.ok(html.includes('/books/browse/SciFi%2FClassics?sort=date&amp;type=epub" class="page-btn">&lt;&lt; Previous Page'));
-  assert.ok(html.includes('/books/browse/SciFi%2FClassics?sort=date&amp;type=epub&amp;p=3" class="page-btn">Next Page'));
+  assert.ok(html.includes('/books/browse/SciFi/Classics?sort=date&amp;type=epub" class="page-btn">&lt;&lt; Previous Page'));
+  assert.ok(html.includes('/books/browse/SciFi/Classics?sort=date&amp;type=epub&amp;p=3" class="page-btn">Next Page'));
   // Subfolder link preserves sort and type (and resets page)
-  assert.ok(html.includes('/books/browse/SciFi%2FClassics%2FDune?sort=date&amp;type=epub"'));
+  assert.ok(html.includes('/books/browse/SciFi/Classics/Dune?sort=date&amp;type=epub"'));
   // Breadcrumb links preserve sort and type
   assert.ok(html.includes('/books/browse/SciFi?sort=date&amp;type=epub"'));
   // Search form preserves sort and type via hidden inputs

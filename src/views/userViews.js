@@ -31,6 +31,7 @@ function renderFolderView(options) {
     availableTypes = null,
     username = null,
     showLogout = false,
+    csrfToken = '',
     signDownload = null,
     device = 'desktop',
     allowPdfDownloads = true
@@ -100,7 +101,7 @@ function renderFolderView(options) {
     });
   }
 
-  return renderLayout(currentSubdir ? currentSubdir : 'Library Root', contentHtml, libraryName, cleanBaseUrl, { username, showLogout });
+  return renderLayout(currentSubdir ? currentSubdir : 'Library Root', contentHtml, libraryName, cleanBaseUrl, { username, showLogout, csrfToken });
 }
 
 // User-facing E-Ink search view, relocatable via cleanBaseUrl
@@ -117,6 +118,7 @@ function renderSearchView(options) {
     availableTypes = null,
     username = null,
     showLogout = false,
+    csrfToken = '',
     signDownload = null,
     device = 'desktop',
     allowPdfDownloads = true
@@ -130,7 +132,7 @@ function renderSearchView(options) {
   contentHtml += renderSearchBox({ baseUrl: cleanBaseUrl, query, sort: activeSort, type: activeType });
   contentHtml += `
     <div class="breadcrumbs">
-      <a href="${cleanBaseUrl}/">🏠 Home</a> <span class="bc-sep">&gt;</span> <strong>Search Results</strong>
+      <a href="${escapeHtml(`${cleanBaseUrl}/`)}">🏠 Home</a> <span class="bc-sep">&gt;</span> <strong>Search Results</strong>
     </div>
   `;
 
@@ -157,7 +159,7 @@ function renderSearchView(options) {
         <p>${activeType !== 'all' ? `No ${escapeHtml(activeType.toUpperCase())} books match your query.` : 'No books match your query. Try searching for something else.'}</p>
         <div style="margin-top: 15px;">
           ${activeType !== 'all' ? `<a href="${clearFilterUrl}" class="nav-btn" style="margin-right: 8px;">Show All Formats</a>` : ''}
-          <a href="${cleanBaseUrl}/" class="nav-btn">Back to Library Root</a>
+          <a href="${escapeHtml(`${cleanBaseUrl}/`)}" class="nav-btn">Back to Library Root</a>
         </div>
       </div>
     `;
@@ -181,11 +183,11 @@ function renderSearchView(options) {
     });
   }
 
-  return renderLayout(`Search: "${query}"`, contentHtml, libraryName, cleanBaseUrl, { username, showLogout });
+  return renderLayout(`Search: "${query}"`, contentHtml, libraryName, cleanBaseUrl, { username, showLogout, csrfToken });
 }
 
 // Zero-JS E-Ink login view
-function renderLoginView({ libraryName, baseUrl = '', error = null, username = '' }) {
+function renderLoginView({ libraryName, baseUrl = '', error = null, username = '', csrfToken = '' }) {
   const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
   const errHtml = error
     ? `<div class="banner error-banner">${escapeHtml(error)}</div>`
@@ -194,7 +196,8 @@ function renderLoginView({ libraryName, baseUrl = '', error = null, username = '
     <div class="login-box">
       <h2 style="margin-top:0;">Sign In</h2>
       ${errHtml}
-      <form action="${cleanBaseUrl}/login" method="POST">
+      <form action="${escapeHtml(`${cleanBaseUrl}/login`)}" method="POST">
+        <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
         <div class="login-field">
           <label for="username">Username</label>
           <input type="text" id="username" name="username" value="${escapeHtml(username)}" class="login-input" required autocomplete="username">

@@ -99,7 +99,7 @@ test('src/routes/userRoutes.js: supports no-login default and requireLogin=true 
     // 2. Enable requireLogin=true
     fs.writeFileSync(cfgPath, JSON.stringify({ libraries: [libDir], requireLogin: true }));
     const userRes = db.prepare('INSERT INTO users (username, pinHash, sessionVersion) VALUES (?, ?, 1)')
-      .run(testUser, hashSecret('654321'));
+      .run(testUser, await hashSecret('654321'));
     userId = userRes.lastInsertRowid;
     db.prepare('INSERT INTO user_permissions (userId, allowedFolder) VALUES (?, ?)').run(userId, 'SciFi');
 
@@ -114,16 +114,29 @@ test('src/routes/userRoutes.js: supports no-login default and requireLogin=true 
     const unauthThumb = await request(port, 'GET', `/books/thumbnail/${bookId}`);
     assert.strictEqual(unauthThumb.status, 401);
 
+    // Fetch login page for CSRF token + cookie
+    const loginPage = await request(port, 'GET', '/books/login');
+    assert.strictEqual(loginPage.status, 200);
+    const loginCsrf = extractCsrf(loginPage.body);
+    const loginCsrfCookie = extractCookiePair(loginPage.headers['set-cookie'], 'ks_login_csrf');
+
     // 5 failed logins trigger 429 rate limiter (use distinct forwarded IP)
     for (let i = 0; i < 5; i++) {
-      const bad = await request(port, 'POST', '/books/login', { username: testUser, pin: '000000' }, { 'X-Forwarded-For': '198.51.100.10' });
+      const bad = await request(port, 'POST', '/books/login', { username: testUser, pin: '000000', _csrf: loginCsrf }, {
+        Cookie: loginCsrfCookie,
+        'X-Forwarded-For': '198.51.100.10'
+      });
       assert.strictEqual(bad.status, 401);
     }
-    const blocked = await request(port, 'POST', '/books/login', { username: testUser, pin: '654321' }, { 'X-Forwarded-For': '198.51.100.10' });
+    const blocked = await request(port, 'POST', '/books/login', { username: testUser, pin: '654321', _csrf: loginCsrf }, {
+      Cookie: loginCsrfCookie,
+      'X-Forwarded-For': '198.51.100.10'
+    });
     assert.strictEqual(blocked.status, 429);
 
     // Valid login sets ks_sess (with Secure when X-Forwarded-Proto=https)
-    const loginRes = await request(port, 'POST', '/books/login', { username: testUser, pin: '654321' }, {
+    const loginRes = await request(port, 'POST', '/books/login', { username: testUser, pin: '654321', _csrf: loginCsrf }, {
+      Cookie: loginCsrfCookie,
       'X-Forwarded-For': '198.51.100.11',
       'X-Forwarded-Proto': 'https'
     });
@@ -154,8 +167,9 @@ test('src/routes/userRoutes.js: supports no-login default and requireLogin=true 
     assert.strictEqual(sigDl.status, 200);
     assert.strictEqual(sigDl.body, 'dummy-mobi-content');
 
-    // Logout clears ks_sess
-    const logoutRes = await request(port, 'POST', '/books/logout', {}, { Cookie: sessCookie });
+    // Logout clears ks_sess (with CSRF)
+    const logoutCsrf = extractCsrf(allowed.body);
+    const logoutRes = await request(port, 'POST', '/books/logout', { _csrf: logoutCsrf }, { Cookie: sessCookie });
     assert.strictEqual(logoutRes.status, 302);
     assert.strictEqual(logoutRes.headers.location, '/books/login');
   } finally {

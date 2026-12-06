@@ -11,7 +11,7 @@ function renderAdminLoginView({ libraryName = 'Kindle Bookshelf', baseUrl = '', 
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Admin Login - ${escapeHtml(libraryName)}</title>
-  <link rel="stylesheet" href="${cleanBaseUrl}/styles/admin.css">
+  <link rel="stylesheet" href="${escapeHtml(`${cleanBaseUrl}/styles/admin.css`)}">
 </head>
 <body>
   <div class="admin-header">
@@ -23,7 +23,7 @@ function renderAdminLoginView({ libraryName = 'Kindle Bookshelf', baseUrl = '', 
     ${alertBanner}
     <div class="card">
       <div class="card-title">🔒 Administrator Sign In</div>
-      <form action="${cleanBaseUrl}/login" method="POST">
+      <form action="${escapeHtml(`${cleanBaseUrl}/login`)}" method="POST">
         <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
         <div class="form-group">
           <label for="password">Admin Password</label>
@@ -42,7 +42,7 @@ function renderSettingsCard({ cleanBaseUrl, csrfToken, settings }) {
   return `
     <div class="card" style="margin-bottom: 30px;">
       <div class="card-title">⚙️ Server &amp; Library Settings (config.json)</div>
-      <form action="${cleanBaseUrl}/settings" method="POST">
+      <form action="${escapeHtml(`${cleanBaseUrl}/settings`)}" method="POST">
         <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px;">
           <div class="form-group">
@@ -92,7 +92,7 @@ function renderSettingsCard({ cleanBaseUrl, csrfToken, settings }) {
           </label>
           <div style="flex:1; min-width:220px;">
             <label for="adminPassword" style="margin-bottom:4px;">New Admin Password (leave blank to keep current)</label>
-            <input type="password" id="adminPassword" name="adminPassword" placeholder="Optional new admin password" autocomplete="new-password">
+            <input type="password" id="adminPassword" name="adminPassword" minlength="8" placeholder="Optional new password (min 8 chars)" autocomplete="new-password">
           </div>
         </div>
         <button type="submit" class="btn btn-primary">Save Settings</button>

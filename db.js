@@ -16,7 +16,18 @@ if (!fs.existsSync(THUMB_DIR)) {
 
 const db = new Database(DB_FILE);
 
-// Set pragmas for better performance and referential integrity
+function chmodPrivate(filePath) {
+  try {
+    if (fs.existsSync(filePath)) fs.chmodSync(filePath, 0o600);
+  } catch (_) {}
+}
+
+chmodPrivate(DB_FILE);
+chmodPrivate(`${DB_FILE}-wal`);
+chmodPrivate(`${DB_FILE}-shm`);
+
+// Set pragmas for better performance, concurrency, and referential integrity
+db.pragma('busy_timeout = 5000');
 db.pragma('journal_mode = WAL');
 db.pragma('synchronous = NORMAL');
 db.pragma('foreign_keys = ON');
@@ -70,9 +81,22 @@ async function initDb() {
       console.log('Seeding default User 1 on port 8080...');
       db.prepare('INSERT INTO users (username, port) VALUES (?, ?)').run('User 1', 8080);
     }
+    chmodPrivate(DB_FILE);
+    chmodPrivate(`${DB_FILE}-wal`);
+    chmodPrivate(`${DB_FILE}-shm`);
   } catch (err) {
     console.error('Failed to initialize database schema:', err);
     throw err;
+  }
+}
+
+function closeDb() {
+  try {
+    if (db.open) {
+      db.close();
+    }
+  } catch (err) {
+    console.error('Error closing database:', err);
   }
 }
 
@@ -105,6 +129,7 @@ function migrateUsersTable(targetDb = db) {
 module.exports = {
   db,
   initDb,
+  closeDb,
   migrateUsersTable,
   dbGet,
   dbAll,
