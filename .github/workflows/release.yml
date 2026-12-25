@@ -31,7 +31,10 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Install Playwright Firefox browser
-        run: npx playwright install --with-deps firefox
+        # Not a project dependency: locally it comes from the shared /opt/playwright
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.65.1
+          npx playwright install --with-deps firefox
 
       - name: Run test suite
         run: npm test
